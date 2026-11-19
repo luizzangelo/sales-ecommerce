@@ -1,39 +1,198 @@
+
 import os
 
 import pandas as pd
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
+
+# ============================================================
+# 1. CARREGAR VARIÁVEIS DE AMBIENTE
+# ============================================================
+
 load_dotenv()
 
-engine_local = create_engine(os.getenv('DB_CONN_STRING'))
-engine_supabase = create_engine(os.getenv('DB_SUPABASE_CONN_STRING'))
+engine_local = create_engine(
+    os.getenv('DB_CONN_STRING')
+)
 
-df_dim_cliente = pd.read_csv('data/processed/dim_cliente.csv')
-df_dim_produto = pd.read_csv('data/processed/dim_produto.csv')
-df_fato_vendas = pd.read_csv('data/processed/fato_vendas.csv')
+engine_supabase = create_engine(
+    os.getenv('DB_SUPABASE_CONN_STRING')
+)
 
+
+# ============================================================
+# 2. CARREGAR ARQUIVOS PROCESSADOS
+# ============================================================
+
+df_dim_cliente = pd.read_csv(
+    'data/processed/dim_cliente.csv',
+    dtype={'cpf': 'string'}
+)
+
+df_dim_produto = pd.read_csv(
+    'data/processed/dim_produto.csv'
+)
+
+df_fato_vendas = pd.read_csv(
+    'data/processed/fato_vendas.csv',
+    dtype={'cpf_cliente': 'string'}
+)
+
+print('✅ Arquivos processados carregados')
+
+
+# ============================================================
+# 3. VALIDAR CPFs ANTES DA CARGA
+# ============================================================
+
+cpfs_clientes = set(
+    df_dim_cliente['cpf'].dropna()
+)
+
+cpfs_vendas = set(
+    df_fato_vendas['cpf_cliente'].dropna()
+)
+
+cpfs_ausentes = cpfs_vendas - cpfs_clientes
+
+if cpfs_ausentes:
+
+    raise ValueError(
+        f'❌ Carga interrompida. '
+        f'Existem {len(cpfs_ausentes)} CPFs '
+        f'na fato_vendas que não estão '
+        f'na dim_cliente: {cpfs_ausentes}'
+    )
+
+if df_fato_vendas['cpf_cliente'].isna().any():
+
+    raise ValueError(
+        '❌ Carga interrompida: '
+        'existem vendas sem CPF.'
+    )
+
+print('✅ Todos os CPFs das vendas possuem cliente')
+
+
+# ============================================================
+# 4. FUNÇÃO PARA CARREGAR CADA BANCO
+# ============================================================
 
 def carregar_banco(engine, nome_banco):
-    with engine.begin() as conn:
-        conn.execute(text('DELETE FROM fato_vendas;'))
-        conn.execute(text('DELETE FROM dim_produto;'))
-        conn.execute(text('DELETE FROM dim_cliente;'))
 
-    df_dim_cliente.to_sql(
-        'dim_cliente', engine, if_exists='append', index=False
-    )
+    print(f'\n🔄 Iniciando carga no {nome_banco}')
 
-    df_dim_produto.to_sql(
-        'dim_produto', engine, if_exists='append', index=False
-    )
+    try:
 
-    df_fato_vendas.to_sql(
-        'fato_vendas', engine, if_exists='append', index=False
-    )
+        # Todas as operações ficam na mesma transação
+        with engine.begin() as conn:
 
-    print(f'✅ Carga concluída no {nome_banco}')
+            # --------------------------------------------
+            # LIMPAR DADOS EXISTENTES
+            # --------------------------------------------
+
+            conn.execute(
+                text('DELETE FROM fato_vendas;')
+            )
+
+            conn.execute(
+                text('DELETE FROM dim_produto;')
+            )
+
+            conn.execute(
+                text('DELETE FROM dim_cliente;')
+            )
+
+            print('✅ Tabelas antigas limpas')
 
 
-carregar_banco(engine_supabase, 'Supabase')
-carregar_banco(engine_local, 'Postgres local')
+            # --------------------------------------------
+            # CARREGAR DIMENSÃO CLIENTE PRIMEIRO
+            # --------------------------------------------
+
+            df_dim_cliente.to_sql(
+                'dim_cliente',
+                con=conn,
+                if_exists='append',
+                index=False,
+                chunksize=1000
+            )
+
+            print(
+                f'✅ dim_cliente: '
+                f'{len(df_dim_cliente)} registros'
+            )
+
+
+            # --------------------------------------------
+            # CARREGAR DIMENSÃO PRODUTO
+            # --------------------------------------------
+
+            df_dim_produto.to_sql(
+                'dim_produto',
+                con=conn,
+                if_exists='append',
+                index=False,
+                chunksize=1000
+            )
+
+            print(
+                f'✅ dim_produto: '
+                f'{len(df_dim_produto)} registros'
+            )
+
+
+            # --------------------------------------------
+            # CARREGAR FATO VENDAS POR ÚLTIMO
+            # --------------------------------------------
+
+            df_fato_vendas.to_sql(
+                'fato_vendas',
+                con=conn,
+                if_exists='append',
+                index=False,
+                chunksize=1000
+            )
+
+            print(
+                f'✅ fato_vendas: '
+                f'{len(df_fato_vendas)} registros'
+            )
+
+        # O commit acontece ao sair do bloco engine.begin()
+        print(
+            f'\n✅ Carga concluída no {nome_banco}'
+        )
+
+    except Exception as e:
+
+        # A transação é revertida automaticamente
+        print(
+            f'\n❌ Erro na carga do {nome_banco}'
+        )
+
+        print(
+            'As alterações desta carga foram revertidas.'
+        )
+
+        print(f'Detalhes: {e}')
+
+        raise
+
+
+# ============================================================
+# 5. EXECUTAR CARGA NOS DOIS BANCOS
+# ============================================================
+
+carregar_banco(
+    engine_supabase,
+    'Supabase'
+)
+
+carregar_banco(
+    engine_local,
+    'Postgres local'
+)
+
+print('\n✅ Processo de carga finalizado')

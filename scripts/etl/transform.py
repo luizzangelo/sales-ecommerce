@@ -1,80 +1,131 @@
+
+import os
+import json
+
+import numpy as np
 import pandas as pd
 
-# Lê os CSVs da pasta staging
+
+# ============================================================
+# 1. CARREGAR DADOS DO STAGING
+# ============================================================
+
 df_pedidos = pd.read_csv('data/staging/pedidos.csv')
 df_clientes = pd.read_csv('data/staging/clientes.csv')
 df_produtos = pd.read_csv('data/staging/produtos.csv')
 
-# Apenas para testar se tudo está funcionando
-# print("✅ Dados carregados para transformação:")
-# print("Pedidos:", df_pedidos.shape)
-# print("Clientes:", df_clientes.shape)
-# print("Produtos:", df_produtos.shape)
+print('✅ Dados carregados do staging')
 
-import numpy as np
 
-# 1. Substitui strings vazias por NaN
+# ============================================================
+# 2. FUNÇÃO PARA PADRONIZAR CPFs
+# ============================================================
+
+def normalizar_cpf(coluna):
+    return (
+        coluna.astype('string')
+        .str.strip()
+        .str.replace(r'\.0+$', '', regex=True)
+        .str.replace(r'\D', '', regex=True)
+        .replace('', pd.NA)
+        .str.zfill(11)
+    )
+
+
+# ============================================================
+# 3. TRATAR DIMENSÃO PRODUTO
+# ============================================================
+
 df_produtos['nome'] = df_produtos['nome'].replace('', np.nan)
-df_produtos['categoria-nome-nivel-1'] = df_produtos[
-    'categoria-nome-nivel-1'
-].replace('', np.nan)
 
-# 2. Identifica linhas “pai” (onde sku-pai está vazio ou NaN)
-mask_pai = df_produtos['sku-pai'].isna() | (df_produtos['sku-pai'] == '')
+df_produtos['categoria-nome-nivel-1'] = (
+    df_produtos['categoria-nome-nivel-1'].replace('', np.nan)
+)
 
-# 3. Gera mapeamento sku → nome do produto
+# Identificar produtos pai
+mask_pai = (
+    df_produtos['sku-pai'].isna()
+    | (df_produtos['sku-pai'] == '')
+)
+
+# Mapear nomes dos produtos pai
 parent_names = (
     df_produtos.loc[mask_pai, ['sku', 'nome']]
     .set_index('sku')['nome']
     .to_dict()
 )
 
-# 4. Gera mapeamento sku → categoria
+# Mapear categorias dos produtos pai
 parent_cats = (
-    df_produtos.loc[mask_pai, ['sku', 'categoria-nome-nivel-1']]
+    df_produtos.loc[
+        mask_pai,
+        ['sku', 'categoria-nome-nivel-1']
+    ]
     .set_index('sku')['categoria-nome-nivel-1']
     .to_dict()
 )
 
-# 5. Preenche nome e categoria das variações
+# Preencher nomes das variações
 df_produtos['nome'] = df_produtos['nome'].fillna(
     df_produtos['sku-pai'].map(parent_names)
 )
-df_produtos['categoria-nome-nivel-1'] = df_produtos[
-    'categoria-nome-nivel-1'
-].fillna(df_produtos['sku-pai'].map(parent_cats))
 
-# 6. Preenche faltantes com texto padrão
-df_produtos['nome'] = df_produtos['nome'].fillna('NOME NÃO ENCONTRADO')
-df_produtos['categoria-nome-nivel-1'] = df_produtos[
-    'categoria-nome-nivel-1'
-].fillna('CATEGORIA NÃO ENCONTRADA')
+# Preencher categorias das variações
+df_produtos['categoria-nome-nivel-1'] = (
+    df_produtos['categoria-nome-nivel-1'].fillna(
+        df_produtos['sku-pai'].map(parent_cats)
+    )
+)
+
+# Preencher informações não encontradas
+df_produtos['nome'] = df_produtos['nome'].fillna(
+    'NOME NÃO ENCONTRADO'
+)
+
+df_produtos['categoria-nome-nivel-1'] = (
+    df_produtos['categoria-nome-nivel-1'].fillna(
+        'CATEGORIA NÃO ENCONTRADA'
+    )
+)
+
+# Renomear colunas
 df_produtos = df_produtos.rename(
     columns={
         'id': 'id_produto',
         'categoria-nome-nivel-1': 'categoria',
         'sku-pai': 'sku_pai',
+        'estoque-quantidade': 'estoque_quantidade',
     }
 )
 
-# 7. Seleciona colunas finais para a dimensão produto
+# Selecionar colunas da dimensão
 df_dim_produto = df_produtos[
-    ['id_produto', 'sku_pai', 'sku', 'nome', 'categoria', 'estoque-quantidade']
+    [
+        'id_produto',
+        'sku_pai',
+        'sku',
+        'nome',
+        'categoria',
+        'estoque_quantidade',
+    ]
 ].copy()
 
-print('\n✅ Dimensão produto tratada:')
-# print(df_dim_produto.head(10))
+print(f'✅ Dimensão produto: {len(df_dim_produto)} registros')
 
-# TRATAR OS PEDIDOS
-# from tabulate import tabulate
-import json
+
+# ============================================================
+# 4. TRATAR FATO VENDAS
+# ============================================================
 
 linhas = []
 
 for idx, row in df_pedidos.iterrows():
+
     try:
-        lista_itens = json.loads(row['ITEMS_JSON'])  # <-- Corrigido
+        lista_itens = json.loads(row['ITEMS_JSON'])
+
         for item in lista_itens:
+
             linhas.append(
                 {
                     'pedido_numero': row['PEDIDO_NUMERO'],
@@ -88,36 +139,73 @@ for idx, row in df_pedidos.iterrows():
                     'valor_desconto': row['PEDIDO_VALOR_DESCONTO'],
                     'valor_total': row['PEDIDO_VALOR_TOTAL'],
                     'peso_real': row['PEDIDO_PESO_REAL'],
+
                     'data_criacao': pd.to_datetime(
-                        row['PEDIDO_DATA_CRIACAO'], dayfirst=True, utc=True
+                        row['PEDIDO_DATA_CRIACAO'],
+                        dayfirst=True,
+                        utc=True
                     ),
-                    'endereco_entrega_nome': row['ENDERECO_ENTREGA_NOME'],
+
+                    'endereco_entrega_nome': row[
+                        'ENDERECO_ENTREGA_NOME'
+                    ],
+
                     'endereco_entrega_telefone_celular': row[
                         'CLIENTE_TELEFONE_CELULAR'
                     ],
+
                     'endereco_entrega_logradouro': row[
                         'ENDERECO_ENTREGA_ENDERECO'
                     ],
-                    'endereco_entrega_numero': row['ENDERECO_ENTREGA_NUMERO'],
-                    'endereco_entrega_bairro': row['ENDERECO_ENTREGA_BAIRRO'],
-                    'endereco_entrega_cidade': row['ENDERECO_ENTREGA_CIDADE'],
-                    'endereco_entrega_cep': row['ENDERECO_ENTREGA_CEP'],
+
+                    'endereco_entrega_numero': row[
+                        'ENDERECO_ENTREGA_NUMERO'
+                    ],
+
+                    'endereco_entrega_bairro': row[
+                        'ENDERECO_ENTREGA_BAIRRO'
+                    ],
+
+                    'endereco_entrega_cidade': row[
+                        'ENDERECO_ENTREGA_CIDADE'
+                    ],
+
+                    'endereco_entrega_cep': row[
+                        'ENDERECO_ENTREGA_CEP'
+                    ],
+
                     'produto_id': item.get('produto_id'),
                     'produto_nome': item.get('nome'),
                     'produto_sku': item.get('sku'),
                     'quantidade': item.get('quantidade', 1),
                     'preco_venda': item.get('preco_venda', 0),
-                    'preco_promocional': item.get('preco_promocional', 0),
+
+                    'preco_promocional': item.get(
+                        'preco_promocional', 0
+                    ),
+
                     'preco_custo': item.get('preco_custo', 0),
                 }
             )
+
     except Exception as e:
-        print(f'Erro na linha {idx}: {e}')
+        print(f'❌ Erro na linha {idx}: {e}')
         print(row['ITEMS_JSON'])
+
 
 df_fato_vendas = pd.DataFrame(linhas)
 
-# Tratamento numérico
+if df_fato_vendas.empty:
+    raise ValueError(
+        'Nenhum item de pedido foi processado. '
+        'Verifique a coluna ITEMS_JSON.'
+    )
+
+
+# ============================================================
+# 5. TRATAR COLUNAS NUMÉRICAS
+# ============================================================
+
 cols_numericas = [
     'valor_subtotal',
     'valor_envio',
@@ -128,8 +216,11 @@ cols_numericas = [
     'preco_promocional',
     'preco_custo',
 ]
+
 for col in cols_numericas:
+
     if col in df_fato_vendas.columns:
+
         df_fato_vendas[col] = (
             df_fato_vendas[col]
             .astype(str)
@@ -139,16 +230,24 @@ for col in cols_numericas:
             .astype(float)
         )
 
-# Filtro final
+
+# ============================================================
+# 6. FILTRAR PRODUTOS EXISTENTES NA DIMENSÃO
+# ============================================================
+
 df_fato_vendas = df_fato_vendas[
-    df_fato_vendas['produto_id'].isin(df_dim_produto['id_produto'])
-]
+    df_fato_vendas['produto_id'].isin(
+        df_dim_produto['id_produto']
+    )
+].copy()
 
-print('\n✅ Fato vendas criado:')
-# print(tabulate(df_fato_vendas.head(5), headers='keys', tablefmt='psql'))
+print(f'✅ Fato vendas: {len(df_fato_vendas)} registros')
 
-# TRATAR A DIMENSÃO CLIENTE
-# Normaliza nome de colunas para trabalhar apenas com as relevantes
+
+# ============================================================
+# 7. TRATAR DIMENSÃO CLIENTE
+# ============================================================
+
 colunas_cliente = [
     'email',
     'nome',
@@ -163,16 +262,22 @@ colunas_cliente = [
     'data-criacao',
 ]
 
-# Garante que só vamos trabalhar com essas colunas
 df_dim_cliente = df_clientes[colunas_cliente].copy()
 
-# Converte colunas de data
+# Converter datas
 df_dim_cliente['data-nascimento'] = pd.to_datetime(
-    df_dim_cliente['data-nascimento'], errors='coerce', dayfirst=True
+    df_dim_cliente['data-nascimento'],
+    errors='coerce',
+    dayfirst=True
 )
+
 df_dim_cliente['data-criacao'] = pd.to_datetime(
-    df_dim_cliente['data-criacao'], errors='coerce', dayfirst=True
+    df_dim_cliente['data-criacao'],
+    errors='coerce',
+    dayfirst=True
 )
+
+# Renomear colunas
 df_dim_cliente = df_dim_cliente.rename(
     columns={
         'data-nascimento': 'data_nascimento',
@@ -180,29 +285,201 @@ df_dim_cliente = df_dim_cliente.rename(
         'data-criacao': 'data_criacao',
     }
 )
-df_dim_cliente = df_dim_cliente.drop_duplicates(subset=['cpf'])
-df_dim_produto = df_dim_produto.rename(
-    columns={'estoque-quantidade': 'estoque_quantidade'}
+
+
+# ============================================================
+# 8. PADRONIZAR CPFs NAS DUAS TABELAS
+# ============================================================
+
+df_dim_cliente['cpf'] = normalizar_cpf(
+    df_dim_cliente['cpf']
 )
 
-print('\n✅ Dimensão cliente criada:')
-# print(df_dim_cliente.head(3))
+df_fato_vendas['cpf_cliente'] = normalizar_cpf(
+    df_fato_vendas['cpf_cliente']
+)
 
-import os
+# Remover cadastros sem CPF da dimensão
+df_dim_cliente = df_dim_cliente.dropna(
+    subset=['cpf']
+)
 
-# Cria pasta processed se não existir
+# Remover CPFs duplicados
+df_dim_cliente = df_dim_cliente.drop_duplicates(
+    subset=['cpf'],
+    keep='first'
+).copy()
+
+print(
+    f'✅ Clientes originais: {len(df_dim_cliente)}'
+)
+
+
+# ============================================================
+# 9. IDENTIFICAR CLIENTES AUSENTES
+# ============================================================
+
+cpfs_pedidos = set(
+    df_fato_vendas['cpf_cliente'].dropna()
+)
+
+cpfs_clientes = set(
+    df_dim_cliente['cpf'].dropna()
+)
+
+cpfs_ausentes = cpfs_pedidos - cpfs_clientes
+
+print(
+    f'🔎 CPFs presentes nos pedidos e ausentes '
+    f'na dimensão: {len(cpfs_ausentes)}'
+)
+
+
+# ============================================================
+# 10. ADICIONAR CLIENTES AUSENTES A PARTIR DOS PEDIDOS
+# ============================================================
+
+if cpfs_ausentes:
+
+    # Selecionar vendas com CPFs ausentes
+    pedidos_sem_cliente = (
+        df_fato_vendas[
+            df_fato_vendas['cpf_cliente'].isin(
+                cpfs_ausentes
+            )
+        ]
+        .sort_values('data_criacao')
+        .drop_duplicates(
+            subset=['cpf_cliente'],
+            keep='last'
+        )
+        .copy()
+    )
+
+    # Aproveitar informações dos pedidos
+    novos_clientes = pedidos_sem_cliente.rename(
+        columns={
+            'cpf_cliente': 'cpf',
+            'cliente_email': 'email',
+            'endereco_entrega_nome': 'nome',
+            'endereco_entrega_telefone_celular': 'telefone_celular',
+            'endereco_entrega_logradouro': 'endereco',
+            'endereco_entrega_bairro': 'bairro',
+            'endereco_entrega_cidade': 'cidade',
+            'endereco_entrega_cep': 'cep',
+        }
+    ).copy()
+
+    # Informações não disponíveis nos pedidos
+    novos_clientes['data_nascimento'] = pd.NaT
+    novos_clientes['estado'] = pd.NA
+
+    # A data do pedido não é necessariamente
+    # a data de cadastro do cliente
+    novos_clientes['data_criacao'] = pd.NaT
+
+    # Manter exatamente as colunas da dimensão
+    novos_clientes = novos_clientes.reindex(
+        columns=df_dim_cliente.columns
+    )
+
+    # Adicionar os clientes ausentes
+    df_dim_cliente = pd.concat(
+        [
+            df_dim_cliente,
+            novos_clientes
+        ],
+        ignore_index=True
+    )
+
+    print(
+        f'✅ {len(novos_clientes)} clientes '
+        f'adicionados a partir dos pedidos'
+    )
+
+
+# ============================================================
+# 11. VALIDAÇÃO FINAL DE INTEGRIDADE REFERENCIAL
+# ============================================================
+
+# Verificar novamente os CPFs
+cpfs_pedidos = set(
+    df_fato_vendas['cpf_cliente'].dropna()
+)
+
+cpfs_clientes = set(
+    df_dim_cliente['cpf'].dropna()
+)
+
+cpfs_invalidos = cpfs_pedidos - cpfs_clientes
+
+if cpfs_invalidos:
+
+    raise ValueError(
+        f'❌ Existem {len(cpfs_invalidos)} '
+        f'CPFs sem correspondência na dimensão: '
+        f'{cpfs_invalidos}'
+    )
+
+# Conferir CPFs com quantidade incorreta de dígitos
+cpf_cliente_invalido = (
+    df_dim_cliente['cpf'].str.len() != 11
+)
+
+cpf_venda_invalido = (
+    df_fato_vendas['cpf_cliente'].notna()
+    & (df_fato_vendas['cpf_cliente'].str.len() != 11)
+)
+
+if cpf_cliente_invalido.any() or cpf_venda_invalido.any():
+
+    raise ValueError(
+        '❌ Foram encontrados CPFs com '
+        'quantidade diferente de 11 dígitos.'
+    )
+
+# Conferir pedidos sem CPF
+pedidos_sem_cpf = df_fato_vendas[
+    df_fato_vendas['cpf_cliente'].isna()
+]
+
+if not pedidos_sem_cpf.empty:
+
+    raise ValueError(
+        '❌ Existem pedidos sem CPF. '
+        f'Números dos pedidos: '
+        f'{pedidos_sem_cpf["pedido_numero"].unique().tolist()[:20]}'
+    )
+
+print('✅ Integridade referencial dos clientes validada')
+
+
+# ============================================================
+# 12. SALVAR ARQUIVOS PROCESSADOS
+# ============================================================
+
 os.makedirs('data/processed', exist_ok=True)
 
-# Salva os DataFrames tratados
-df_dim_produto.to_csv('data/processed/dim_produto.csv', index=False)
-df_dim_cliente.to_csv('data/processed/dim_cliente.csv', index=False)
-df_fato_vendas.to_csv('data/processed/fato_vendas.csv', index=False)
+df_dim_produto.to_csv(
+    'data/processed/dim_produto.csv',
+    index=False
+)
+
+df_dim_cliente.to_csv(
+    'data/processed/dim_cliente.csv',
+    index=False
+)
+
+df_fato_vendas.to_csv(
+    'data/processed/fato_vendas.csv',
+    index=False
+)
+
 print('\n✅ Arquivos salvos em data/processed/')
 
-# checa quais produto_id da fato_vendas NÃO existem em dim_produto:
-# df_fato_vendas = pd.read_csv("data/processed/fato_vendas.csv")
-# df_dim_produto = pd.read_csv("data/processed/dim_produto.csv")
-
-# ids_invalidos = set(df_fato_vendas['produto_id']) - set(df_dim_produto['id_produto'])
-# print("IDs de produto que não existem na dimensão de produtos:", ids_invalidos)
-# print("Total de produtos não encontrados:", len(ids_invalidos))
+print('\n========== RESUMO DO ETL ==========')
+print(f'Produtos: {len(df_dim_produto)}')
+print(f'Clientes: {len(df_dim_cliente)}')
+print(f'Itens de vendas: {len(df_fato_vendas)}')
+print(f'CPFs sem correspondência: {len(cpfs_invalidos)}')
+print('===================================')
