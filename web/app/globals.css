@@ -83,11 +83,8 @@ h1, h2, h3, p { margin: 0; }
   border-bottom: 1px solid var(--line);
 }
 .brand-lockup { display: flex; align-items: center; gap: 13px; }
-.brand-mark {
-  width: 43px; height: 43px; border-radius: 13px; display: grid; place-items: center;
-  background: #111b34; color: #ffffff; box-shadow: 0 8px 22px rgba(25, 38, 79, 0.18);
-}
-.brand-mark svg { width: 25px; height: auto; display: block; }
+.brand-mark { width: 43px; height: 43px; display: grid; place-items: center; color: var(--ink); }
+.brand-mark svg { width: 36px; height: auto; display: block; }
 .brand-lockup h1 { font-size: 1.28rem; letter-spacing: -0.035em; line-height: 1.05; margin-top: 2px; }
 .brand-lockup h1 em { color: var(--primary); font-style: normal; }
 .eyebrow { color: var(--faint); font-size: 0.72rem; font-weight: 760; letter-spacing: 0.14em; text-transform: uppercase; }
