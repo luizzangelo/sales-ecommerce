@@ -6,6 +6,7 @@ import { dataBR, dataHoraBR, inteiro, moeda, moedaCurta, pct } from '@/lib/forma
 import { MonthPicker, RefreshButton } from '@/components/Controls';
 import { Donut, MonthlyBars } from '@/components/Charts';
 import { MetaEditor } from '@/components/MetaEditor';
+import { coresEnvio, coresPagamento } from '@/lib/cores';
 
 type Props = { searchParams: Promise<{ [k: string]: string | string[] | undefined }> };
 
@@ -183,18 +184,20 @@ async function Conteudo({ searchParams }: Props) {
         </div>
         <div className="chart-grid">
           <article className="card">
-            <CardHeading cor="var(--blue)" titulo="Formas de pagamento" nota="por faturamento" />
+            <CardHeading cor="#009ee3" titulo="Formas de pagamento" nota="por faturamento" />
             <Donut
               dados={p.pagamentos}
+              cores={coresPagamento(p.pagamentos.map((d) => d.nome).concat('Outros'))}
               formato="moeda"
               centro={moedaCurta(p.pagamentos.reduce((s, d) => s + d.valor, 0))}
               centroLegenda="faturado"
             />
           </article>
           <article className="card">
-            <CardHeading cor="var(--cyan)" titulo="Tipo de envio" nota="por pedidos" />
+            <CardHeading cor="#f26b3a" titulo="Tipo de envio" nota="por pedidos" />
             <Donut
               dados={p.envios}
+              cores={coresEnvio(p.envios.map((d) => d.nome).concat('Outros'))}
               formato="inteiro"
               centro={inteiro(p.envios.reduce((s, d) => s + d.valor, 0))}
               centroLegenda="pedidos"

@@ -87,11 +87,14 @@ export function Donut({
   formato,
   centro,
   centroLegenda,
+  cores,
 }: {
   dados: Fatia[];
   formato: Formato;
   centro: string;
   centroLegenda: string;
+  /** Cor fixa por nome da fatia; sem ela, usa a paleta padrão. */
+  cores?: Record<string, string>;
 }) {
   const total = dados.reduce((s, d) => s + d.valor, 0);
   const fatias = dados.length > 6
@@ -99,6 +102,7 @@ export function Donut({
     : dados;
 
   if (!total) return <div className="empty">Sem vendas neste mês.</div>;
+  const cor = (nome: string, i: number) => cores?.[nome] ?? PALETA[i % PALETA.length];
 
   return (
     <div className="donut-layout">
@@ -116,8 +120,8 @@ export function Donut({
               stroke="none"
               isAnimationActive
             >
-              {fatias.map((_, i) => (
-                <Cell key={i} fill={PALETA[i % PALETA.length]} />
+              {fatias.map((d, i) => (
+                <Cell key={i} fill={cor(d.nome, i)} />
               ))}
             </Pie>
             <Tooltip
@@ -143,7 +147,7 @@ export function Donut({
       <ul className="legend">
         {fatias.map((d, i) => (
           <li key={d.nome}>
-            <i style={{ background: PALETA[i % PALETA.length] }} />
+            <i style={{ background: cor(d.nome, i) }} />
             <span title={d.nome}>{d.nome}</span>
             <b>
               {((d.valor / total) * 100).toFixed(0)}% · {fmtCurto(formato, d.valor)}
