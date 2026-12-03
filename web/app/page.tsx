@@ -6,6 +6,7 @@ import { dataBR, dataHoraBR, inteiro, moeda, moedaCurta, pct } from '@/lib/forma
 import { MonthPicker, RefreshButton } from '@/components/Controls';
 import { Donut, MonthlyBars } from '@/components/Charts';
 import { MetaEditor } from '@/components/MetaEditor';
+import { Borboleta } from '@/components/Borboleta';
 import { coresEnvio, coresPagamento } from '@/lib/cores';
 
 type Props = { searchParams: Promise<{ [k: string]: string | string[] | undefined }> };
@@ -16,9 +17,7 @@ export default function Page({ searchParams }: Props) {
       <header className="masthead">
         <div className="brand-lockup">
           <span className="brand-mark" aria-hidden="true">
-            <span />
-            <span />
-            <span />
+            <Borboleta />
           </span>
           <div>
             <p className="eyebrow">Painel de vendas</p>
