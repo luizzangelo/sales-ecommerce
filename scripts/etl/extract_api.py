@@ -19,6 +19,15 @@ from li_api import LojaIntegradaAPI, id_from_uri
 
 STAGING_DIR = 'data/staging'
 
+# Evita que uma conexão derrubada (rede, pooler) deixe o processo esperando para sempre
+PG_CONNECT_ARGS = {
+    'connect_timeout': 15,
+    'keepalives': 1,
+    'keepalives_idle': 30,
+    'keepalives_interval': 10,
+    'keepalives_count': 3,
+}
+
 RAW_DDL = """
 CREATE TABLE IF NOT EXISTS li_raw_pedido (
     numero            INT PRIMARY KEY,

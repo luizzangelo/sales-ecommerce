@@ -14,13 +14,22 @@ load_dotenv()
 
 # O Postgres local é opcional (no GitHub Actions só existe o Supabase)
 engine_local = (
-    create_engine(os.getenv('DB_CONN_STRING'))
+    create_engine(os.getenv('DB_CONN_STRING'), hide_parameters=True,
+                  connect_args={'connect_timeout': 10})
     if os.getenv('DB_CONN_STRING')
     else None
 )
 
 engine_supabase = create_engine(
-    os.getenv('DB_SUPABASE_CONN_STRING')
+    os.getenv('DB_SUPABASE_CONN_STRING'),
+    hide_parameters=True,  # erros não exibem dados de clientes nos logs
+    connect_args={
+        'connect_timeout': 15,
+        'keepalives': 1,
+        'keepalives_idle': 30,
+        'keepalives_interval': 10,
+        'keepalives_count': 3,
+    },
 )
 
 

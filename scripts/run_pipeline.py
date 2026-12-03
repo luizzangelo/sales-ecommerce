@@ -8,6 +8,7 @@ Uso:
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import traceback
@@ -22,7 +23,23 @@ sys.path.insert(0, str(ETL))
 
 load_dotenv(ROOT / '.env')
 
-from extract_api import extrair, garantir_tabelas  # noqa: E402
+from extract_api import PG_CONNECT_ARGS, extrair, garantir_tabelas  # noqa: E402
+
+# Os logs do GitHub Actions podem ser públicos: mascara CPFs (11 dígitos),
+# e-mails e telefones que as mensagens de erro do transform.py listam.
+_SENSIVEL = re.compile(r'\b\d{10,11}\b|[\w.+-]+@[\w-]+\.[\w.]+')
+
+
+def rodar(script):
+    r = subprocess.run(
+        [sys.executable, str(ETL / script)],
+        capture_output=True, text=True,
+    )
+    for saida in (r.stdout, r.stderr):
+        if saida:
+            print(_SENSIVEL.sub('***', saida), end='')
+    if r.returncode:
+        raise RuntimeError(f'{script} terminou com erro (código {r.returncode})')
 
 
 def main():
@@ -32,23 +49,31 @@ def main():
     args = parser.parse_args()
 
     os.chdir(ROOT)  # transform.py e load_to_db.py usam caminhos relativos
-    engine = create_engine(os.environ['DB_SUPABASE_CONN_STRING'], pool_pre_ping=True)
+    engine = create_engine(
+        os.environ['DB_SUPABASE_CONN_STRING'], pool_pre_ping=True, hide_parameters=True,
+        connect_args=PG_CONNECT_ARGS,
+    )
     garantir_tabelas(engine)
 
     with engine.begin() as conn:
+        # Execuções que morreram sem registrar o fim (processo encerrado, timeout)
+        conn.execute(text(
+            "UPDATE li_sync_log SET status = 'interrompido', fim = now() "
+            "WHERE status = 'rodando' AND inicio < now() - interval '2 hours'"
+        ))
         log_id = conn.execute(
             text("INSERT INTO li_sync_log (status) VALUES ('rodando') RETURNING id")
         ).scalar()
 
     try:
         stats = extrair(engine, completo=args.completo)
-        subprocess.run([sys.executable, str(ETL / 'transform.py')], check=True)
+        rodar('transform.py')
         if not args.sem_carga:
-            subprocess.run([sys.executable, str(ETL / 'load_to_db.py')], check=True)
+            rodar('load_to_db.py')
         status, mensagem = ('ok' if not args.sem_carga else 'sem_carga'), None
     except Exception as e:  # registra a falha e propaga
-        traceback.print_exc()
-        stats, status, mensagem = {}, 'erro', str(e)[:2000]
+        print(_SENSIVEL.sub('***', traceback.format_exc()))
+        stats, status, mensagem = {}, 'erro', _SENSIVEL.sub('***', str(e))[:2000]
 
     with engine.begin() as conn:
         conn.execute(
