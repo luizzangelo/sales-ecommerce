@@ -15,7 +15,7 @@ import traceback
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, make_url, text
 
 ROOT = Path(__file__).resolve().parents[1]
 ETL = ROOT / 'scripts' / 'etl'
@@ -49,8 +49,16 @@ def main():
     args = parser.parse_args()
 
     os.chdir(ROOT)  # transform.py e load_to_db.py usam caminhos relativos
+    url = os.environ.get('DB_SUPABASE_CONN_STRING', '').strip()
+    host = make_url(url).host if url else None
+    if not host or host in ('localhost', '127.0.0.1', '::1'):
+        sys.exit(
+            '❌ DB_SUPABASE_CONN_STRING está vazio ou aponta para um banco local '
+            f'(host: {host or "nenhum"}). Use a URL do Supabase '
+            '(…@aws-1-us-east-2.pooler.supabase.com:6543/postgres).'
+        )
     engine = create_engine(
-        os.environ['DB_SUPABASE_CONN_STRING'], pool_pre_ping=True, hide_parameters=True,
+        url, pool_pre_ping=True, hide_parameters=True,
         connect_args=PG_CONNECT_ARGS,
     )
     garantir_tabelas(engine)
