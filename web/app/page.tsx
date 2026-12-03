@@ -1,10 +1,11 @@
 import { Suspense } from 'react';
 import { io } from 'next/cache';
-import { getSalesData } from '@/lib/data';
-import { calcularPainel, nomeMes, rotuloMesLongo, type Painel } from '@/lib/metrics';
+import { getMetas, getSalesData } from '@/lib/data';
+import { calcularPainel, nomeMes, rotuloMesCurto, rotuloMesLongo, type Painel } from '@/lib/metrics';
 import { dataBR, dataHoraBR, inteiro, moeda, moedaCurta, pct } from '@/lib/format';
 import { MonthPicker, RefreshButton } from '@/components/Controls';
 import { Donut, MonthlyBars } from '@/components/Charts';
+import { MetaEditor } from '@/components/MetaEditor';
 
 type Props = { searchParams: Promise<{ [k: string]: string | string[] | undefined }> };
 
@@ -86,7 +87,8 @@ async function Conteudo({ searchParams }: Props) {
 
   let painel: Painel | null = null;
   try {
-    painel = calcularPainel(await getSalesData(), mesParam);
+    const [dados, metas] = await Promise.all([getSalesData(), getMetas()]);
+    painel = calcularPainel(dados, mesParam, metas);
   } catch (e) {
     console.error(e);
   }
@@ -220,7 +222,7 @@ async function Conteudo({ searchParams }: Props) {
           </article>
           <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
             <article className="card">
-              <CardHeading cor="var(--mint)" titulo="Meta de vendas" nota={`Meta: ${moeda(p.meta.alvo)}`} />
+              <CardHeading cor="var(--mint)" titulo="Meta de vendas" nota={notaMeta(p)} />
               <Meta painel={p} />
             </article>
             <article className="card">
@@ -383,6 +385,13 @@ function Meta({ painel }: { painel: Painel }) {
           </div>
         )}
       </div>
+      <MetaEditor key={painel.mes} mes={painel.mes} rotuloMes={nomeMes(painel.mes)} valor={meta.alvo} />
     </div>
   );
+}
+
+function notaMeta({ meta }: Painel) {
+  if (meta.definida) return `Meta: ${moeda(meta.alvo)}`;
+  if (meta.herdadaDe) return `Mesma meta de ${rotuloMesCurto(meta.herdadaDe)}`;
+  return 'Meta padrão';
 }

@@ -71,3 +71,18 @@ export async function getSalesData(): Promise<SalesData> {
     geradoEm: new Date().toISOString(),
   };
 }
+
+/** Metas de faturamento por mês ('YYYY-MM' → valor), editadas no próprio painel. */
+export async function getMetas(): Promise<Record<string, number>> {
+  'use cache';
+  cacheLife('minutes');
+  cacheTag('metas');
+  try {
+    const rows = await sql<{ mes: string; valor: number }[]>`
+      SELECT mes, valor::float8 AS valor FROM public.metas_mensais
+    `;
+    return Object.fromEntries(rows.map((r) => [r.mes, r.valor]));
+  } catch {
+    return {}; // tabela ainda não criada: usa a meta padrão
+  }
+}

@@ -59,3 +59,23 @@ export async function statusAtualizacao(desde: string): Promise<SyncStatus> {
 export async function recarregarPainel() {
   updateTag('vendas');
 }
+
+/** Grava (ou troca) a meta de faturamento de um mês. */
+export async function salvarMeta(mes: string, valor: number): Promise<{ ok: boolean; mensagem: string }> {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return { ok: false, mensagem: 'Mês inválido.' };
+  if (!Number.isFinite(valor) || valor <= 0 || valor > 100_000_000) {
+    return { ok: false, mensagem: 'Digite um valor maior que zero.' };
+  }
+  const centavos = Math.round(valor * 100) / 100;
+  try {
+    await sql`
+      INSERT INTO public.metas_mensais (mes, valor) VALUES (${mes}, ${centavos})
+      ON CONFLICT (mes) DO UPDATE SET valor = excluded.valor, atualizado_em = now()
+    `;
+  } catch (e) {
+    console.error(e);
+    return { ok: false, mensagem: 'Não foi possível salvar a meta. Tente de novo.' };
+  }
+  updateTag('metas');
+  return { ok: true, mensagem: 'Meta salva.' };
+}

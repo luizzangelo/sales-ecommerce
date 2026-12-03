@@ -71,7 +71,18 @@ type Pedido = {
   nome: string;
 };
 
-export function calcularPainel(dados: SalesData, mesParam?: string) {
+/**
+ * Meta do mês: a que foi digitada para ele; se não houver, a última meta
+ * definida antes dele; se nunca houve, a meta padrão (META_MENSAL).
+ */
+function metaDoMes(metas: Record<string, number>, mes: string) {
+  if (metas[mes]) return { alvo: metas[mes], herdadaDe: null as string | null, definida: true };
+  const anterior = Object.keys(metas).filter((m) => m < mes).sort().at(-1);
+  if (anterior) return { alvo: metas[anterior], herdadaDe: anterior, definida: false };
+  return { alvo: META_MENSAL, herdadaDe: null as string | null, definida: false };
+}
+
+export function calcularPainel(dados: SalesData, mesParam?: string, metas: Record<string, number> = {}) {
   const hoje = hojeSaoPaulo();
   const mesHoje = hoje.slice(0, 7);
 
@@ -193,6 +204,7 @@ export function calcularPainel(dados: SalesData, mesParam?: string) {
     pct: totalIdades ? (faixas.get(f)! / totalIdades) * 100 : 0,
   }));
 
+  const metaMes = metaDoMes(metas, mes);
   const ultimoDia = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate();
   const diaAtual = mes === mesHoje ? hd : ultimoDia;
 
@@ -211,9 +223,9 @@ export function calcularPainel(dados: SalesData, mesParam?: string) {
     topProdutos,
     topClientes,
     meta: {
-      alvo: META_MENSAL,
+      ...metaMes,
       valor: atual.faturamento,
-      pct: META_MENSAL ? (atual.faturamento / META_MENSAL) * 100 : 0,
+      pct: metaMes.alvo ? (atual.faturamento / metaMes.alvo) * 100 : 0,
       projecao: diaAtual ? (atual.faturamento / diaAtual) * ultimoDia : 0,
     },
     idades,
