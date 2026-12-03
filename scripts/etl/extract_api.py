@@ -59,7 +59,8 @@ def garantir_tabelas(engine):
 def ultimo_sync_ok(engine):
     with engine.connect() as conn:
         return conn.execute(
-            text("SELECT max(inicio) FROM li_sync_log WHERE status = 'ok'")
+            # 'sem_carga' também conta: os dados brutos foram sincronizados
+            text("SELECT max(inicio) FROM li_sync_log WHERE status IN ('ok', 'sem_carga')")
         ).scalar()
 
 
@@ -170,10 +171,11 @@ def _br_datahora(valor):
     return pd.Timestamp(valor).strftime('%d/%m/%Y %H:%M:%S')
 
 
-def _iso_data(valor):
+def _br_data(valor):
+    # DD/MM/AAAA: o transform.py lê as datas com dayfirst=True
     if not valor:
         return None
-    return pd.Timestamp(valor).strftime('%Y-%m-%d')
+    return pd.Timestamp(valor).strftime('%d/%m/%Y')
 
 
 def _num(valor):
@@ -268,7 +270,7 @@ def clientes_para_planilha(clientes):
             'grupo': (c.get('grupo') or {}).get('nome') if isinstance(c.get('grupo'), dict) else c.get('grupo'),
             'ativo': None,
             'sexo': c.get('sexo'),
-            'data-nascimento': _iso_data(c.get('data_nascimento')),
+            'data-nascimento': _br_data(c.get('data_nascimento')),
             'tipo': c.get('tipo'),
             'rg': c.get('rg'),
             'cpf': c.get('cpf'),
@@ -287,7 +289,7 @@ def clientes_para_planilha(clientes):
             'estado': end.get('estado'),
             'cep': end.get('cep'),
             'pais': end.get('pais'),
-            'data-criacao': _iso_data(c.get('data_criacao')),
+            'data-criacao': _br_datahora(c.get('data_criacao')),
             'situacao': None,
         })
     df = pd.DataFrame(linhas)
