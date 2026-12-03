@@ -176,3 +176,5 @@ poetry.toml
 pyrightconfig.json
 
 # End of https://www.toptal.com/developers/gitignore/api/python
+# Código do painel Next.js (o template Python ignora lib/)
+!web/lib/

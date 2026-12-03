@@ -1,0 +1,73 @@
+import 'server-only';
+import { cacheLife, cacheTag } from 'next/cache';
+import { sql } from './db';
+
+export type ItemRow = {
+  pedido: number;
+  /** Data/hora local da loja, 'YYYY-MM-DD HH:MM:SS' */
+  data: string;
+  situacao: string | null;
+  valorTotal: number;
+  valorEnvio: number;
+  quantidade: number;
+  pagamento: string | null;
+  envio: string | null;
+  produto: string | null;
+  cliente: string;
+  nome: string | null;
+};
+
+export type SalesData = {
+  itens: ItemRow[];
+  nascimentos: string[];
+  ultimaSync: string | null;
+  geradoEm: string;
+};
+
+export async function getSalesData(): Promise<SalesData> {
+  'use cache';
+  cacheLife('minutes');
+  cacheTag('vendas');
+
+  // fato_vendas guarda o horário da loja marcado como UTC ('2026-12-02 00:03:50+00:00');
+  // os 19 primeiros caracteres são a data/hora local.
+  const itens = await sql<ItemRow[]>`
+    SELECT
+      pedido_numero::int                    AS pedido,
+      left(data_criacao::text, 19)          AS data,
+      pedido_situacao                       AS situacao,
+      coalesce(valor_total, 0)::float8      AS "valorTotal",
+      coalesce(valor_envio, 0)::float8      AS "valorEnvio",
+      coalesce(quantidade, 0)::float8       AS quantidade,
+      pagamento_nome                        AS pagamento,
+      envio_nome                            AS envio,
+      produto_nome                          AS produto,
+      cpf_cliente::text                     AS cliente,
+      endereco_entrega_nome                 AS nome
+    FROM public.fato_vendas
+    WHERE data_criacao IS NOT NULL
+  `;
+
+  const nascimentos = await sql<{ d: string }[]>`
+    SELECT left(data_nascimento::text, 10) AS d
+    FROM public.dim_cliente
+    WHERE data_nascimento IS NOT NULL
+  `;
+
+  let ultimaSync: string | null = null;
+  try {
+    const [row] = await sql<{ fim: Date | null }[]>`
+      SELECT max(fim) AS fim FROM public.li_sync_log WHERE status = 'ok'
+    `;
+    ultimaSync = row?.fim ? new Date(row.fim).toISOString() : null;
+  } catch {
+    ultimaSync = null;
+  }
+
+  return {
+    itens: itens.map((r) => ({ ...r })),
+    nascimentos: nascimentos.map((r) => r.d),
+    ultimaSync,
+    geradoEm: new Date().toISOString(),
+  };
+}

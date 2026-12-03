@@ -1,0 +1,36 @@
+name: Sincronizar Loja Integrada
+
+on:
+  schedule:
+    # A cada 3 horas (horário UTC). Também mantém o Supabase ativo.
+    - cron: '17 */3 * * *'
+  # Botão "Atualizar dados" do painel e botão manual no GitHub
+  workflow_dispatch:
+
+concurrency:
+  group: sync-loja
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements-pipeline.txt
+
+      - name: Instalar dependências
+        run: pip install -r requirements-pipeline.txt
+
+      - name: API → transform.py → Supabase
+        env:
+          DB_SUPABASE_CONN_STRING: ${{ secrets.DB_SUPABASE_CONN_STRING }}
+          LI_CHAVE_API: ${{ secrets.LI_CHAVE_API }}
+          LI_CHAVE_APLICACAO: ${{ secrets.LI_CHAVE_APLICACAO }}
+          LI_TOKEN_PERSONAL: ${{ secrets.LI_TOKEN_PERSONAL }}
+        run: python scripts/run_pipeline.py

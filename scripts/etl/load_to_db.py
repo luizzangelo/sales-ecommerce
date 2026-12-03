@@ -12,8 +12,11 @@ from sqlalchemy import create_engine, text
 
 load_dotenv()
 
-engine_local = create_engine(
-    os.getenv('DB_CONN_STRING')
+# O Postgres local é opcional (no GitHub Actions só existe o Supabase)
+engine_local = (
+    create_engine(os.getenv('DB_CONN_STRING'))
+    if os.getenv('DB_CONN_STRING')
+    else None
 )
 
 engine_supabase = create_engine(
@@ -190,9 +193,15 @@ carregar_banco(
     'Supabase'
 )
 
-carregar_banco(
-    engine_local,
-    'Postgres local'
-)
+if engine_local is not None:
+    try:
+        carregar_banco(
+            engine_local,
+            'Postgres local'
+        )
+    except Exception:
+        # O Supabase (usado pelo dashboard) já foi atualizado;
+        # uma falha no banco local não deve derrubar o pipeline.
+        print('⚠️  Postgres local indisponível; seguindo só com o Supabase')
 
 print('\n✅ Processo de carga finalizado')

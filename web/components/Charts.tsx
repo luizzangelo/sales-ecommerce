@@ -1,0 +1,156 @@
+'use client';
+
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  LabelList,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+
+type Formato = 'moeda' | 'inteiro';
+
+const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const brl0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+const int = new Intl.NumberFormat('pt-BR');
+
+const fmt = (f: Formato, v: number) => (f === 'moeda' ? brl.format(v) : int.format(Math.round(v)));
+const fmtCurto = (f: Formato, v: number) =>
+  f === 'moeda' ? (v >= 10000 ? `R$ ${compact.format(v)}` : brl0.format(v)) : int.format(Math.round(v));
+
+export const PALETA = ['#5f7bea', '#8b68df', '#22a77c', '#d69027', '#db6c66', '#2a9dbb', '#9aa3b5'];
+
+type Ponto = { rotulo: string; valor: number; destaque?: boolean };
+
+export function MonthlyBars({
+  dados,
+  cor,
+  formato,
+  id,
+}: {
+  dados: Ponto[];
+  cor: string;
+  formato: Formato;
+  id: string;
+}) {
+  const max = Math.max(...dados.map((d) => d.valor), 0);
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart data={dados} margin={{ top: 24, right: 4, left: 4, bottom: 0 }}>
+        <defs>
+          <linearGradient id={`g-${id}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={cor} stopOpacity={1} />
+            <stop offset="100%" stopColor={cor} stopOpacity={0.35} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid vertical={false} strokeDasharray="3 4" />
+        <XAxis dataKey="rotulo" tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={6} tickMargin={8} />
+        <YAxis hide domain={[0, max * 1.15 || 1]} />
+        <Tooltip
+          cursor={{ fill: 'var(--surface-3)', radius: 6 } as never}
+          content={({ active, payload }) =>
+            active && payload?.length ? (
+              <div className="chart-tooltip">
+                <span>{(payload[0].payload as Ponto).rotulo}</span>
+                <strong>{fmt(formato, Number(payload[0].value))}</strong>
+              </div>
+            ) : null
+          }
+        />
+        <Bar dataKey="valor" radius={[6, 6, 2, 2]} maxBarSize={38}>
+          {dados.map((d, i) => (
+            <Cell key={i} fill={d.destaque ? cor : `url(#g-${id})`} />
+          ))}
+          <LabelList
+            dataKey="valor"
+            position="top"
+            offset={7}
+            formatter={(v: unknown) => (Number(v) ? fmtCurto(formato, Number(v)) : '')}
+          />
+        </Bar>
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+type Fatia = { nome: string; valor: number };
+
+export function Donut({
+  dados,
+  formato,
+  centro,
+  centroLegenda,
+}: {
+  dados: Fatia[];
+  formato: Formato;
+  centro: string;
+  centroLegenda: string;
+}) {
+  const total = dados.reduce((s, d) => s + d.valor, 0);
+  const fatias = dados.length > 6
+    ? [...dados.slice(0, 5), { nome: 'Outros', valor: dados.slice(5).reduce((s, d) => s + d.valor, 0) }]
+    : dados;
+
+  if (!total) return <div className="empty">Sem vendas neste mês.</div>;
+
+  return (
+    <div className="donut-layout">
+      <div className="donut-box">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={fatias}
+              dataKey="valor"
+              nameKey="nome"
+              innerRadius="68%"
+              outerRadius="100%"
+              paddingAngle={fatias.length > 1 ? 2 : 0}
+              cornerRadius={4}
+              stroke="none"
+              isAnimationActive
+            >
+              {fatias.map((_, i) => (
+                <Cell key={i} fill={PALETA[i % PALETA.length]} />
+              ))}
+            </Pie>
+            <Tooltip
+              content={({ active, payload }) =>
+                active && payload?.length ? (
+                  <div className="chart-tooltip">
+                    <span>{String(payload[0].name)}</span>
+                    <strong>
+                      {fmt(formato, Number(payload[0].value))} ·{' '}
+                      {((Number(payload[0].value) / total) * 100).toFixed(1).replace('.', ',')}%
+                    </strong>
+                  </div>
+                ) : null
+              }
+            />
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="donut-center">
+          <strong>{centro}</strong>
+          <span>{centroLegenda}</span>
+        </div>
+      </div>
+      <ul className="legend">
+        {fatias.map((d, i) => (
+          <li key={d.nome}>
+            <i style={{ background: PALETA[i % PALETA.length] }} />
+            <span title={d.nome}>{d.nome}</span>
+            <b>
+              {((d.valor / total) * 100).toFixed(0)}% · {fmtCurto(formato, d.valor)}
+            </b>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

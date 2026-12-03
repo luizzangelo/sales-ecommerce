@@ -33,6 +33,39 @@ The project is divided into three main steps, with separate scripts:
 
 ---
 
+## 🔄 Automated pipeline (Loja Integrada API)
+
+The manual export step is no longer needed. `scripts/run_pipeline.py` runs the whole flow:
+
+1. **scripts/etl/extract_api.py** pulls orders, customers, products, stock and categories from the
+   [Loja Integrada API](https://api-docs.lojaintegrada.com.br/) and writes `data/staging/*.csv`
+   with the **same columns as the panel exports**, so `transform.py` runs unchanged.
+   Orders and customers are cached as raw JSON in Postgres (`li_raw_pedido`, `li_raw_cliente`),
+   so each run only downloads what changed since the last successful run (`li_sync_log`).
+2. **transform.py** applies the cleaning rules.
+3. **load_to_db.py** reloads Supabase (and the local Postgres, when `DB_CONN_STRING` is set).
+
+```bash
+python scripts/run_pipeline.py              # incremental
+python scripts/run_pipeline.py --completo   # re-download everything
+```
+
+`.github/workflows/sync-loja.yml` runs it every 3 hours (and on demand), which also keeps the
+Supabase project from pausing. Required repository secrets: `DB_SUPABASE_CONN_STRING`,
+`LI_CHAVE_API`, `LI_CHAVE_APLICACAO`, `LI_TOKEN_PERSONAL`.
+
+## 📊 Web dashboard (`web/`)
+
+Next.js app that reads Supabase and shows the same metrics as the old Streamlit app
+(`dashboards/app.py`). See `web/.env.example` for its settings; deploy it with `web` as the root
+directory (e.g. on Vercel).
+
+```bash
+cd web && npm install && npm run dev
+```
+
+---
+
 ## 🧹 Data Quality Challenges & Cleaning
 
 During this project, several real-world data quality issues had to be solved, including:

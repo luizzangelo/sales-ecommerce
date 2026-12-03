@@ -1,0 +1,384 @@
+"""Extrai os dados da Loja Integrada pela API e gera data/staging/*.csv
+no mesmo formato das planilhas exportadas pelo painel (LISTAR_PEDIDOS,
+EXPORTAR_CLIENTES e LISTA DE PRODUTOS). Assim o transform.py roda sem
+nenhuma mudança nas regras.
+
+Pedidos e clientes ficam guardados em JSON no Postgres (tabelas li_raw_*),
+para que cada execução busque na API só o que mudou desde a anterior.
+Produtos, estoque e categorias são lidos inteiros a cada execução.
+"""
+
+import json
+import os
+from datetime import timedelta
+
+import pandas as pd
+from sqlalchemy import text
+
+from li_api import LojaIntegradaAPI, id_from_uri
+
+STAGING_DIR = 'data/staging'
+
+RAW_DDL = """
+CREATE TABLE IF NOT EXISTS li_raw_pedido (
+    numero            INT PRIMARY KEY,
+    data_modificacao  TIMESTAMP,
+    payload           JSONB NOT NULL,
+    sincronizado_em   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS li_raw_cliente (
+    id                BIGINT PRIMARY KEY,
+    data_modificacao  TIMESTAMP,
+    payload           JSONB NOT NULL,
+    sincronizado_em   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS li_sync_log (
+    id                    SERIAL PRIMARY KEY,
+    inicio                TIMESTAMPTZ NOT NULL DEFAULT now(),
+    fim                   TIMESTAMPTZ,
+    status                TEXT NOT NULL DEFAULT 'rodando',
+    pedidos_atualizados   INT,
+    clientes_atualizados  INT,
+    requisicoes           INT,
+    mensagem              TEXT
+);
+"""
+
+
+# ============================================================
+# ARMAZENAMENTO BRUTO (Postgres)
+# ============================================================
+
+def garantir_tabelas(engine):
+    with engine.begin() as conn:
+        for stmt in RAW_DDL.split(';'):
+            if stmt.strip():
+                conn.execute(text(stmt))
+
+
+def ultimo_sync_ok(engine):
+    with engine.connect() as conn:
+        return conn.execute(
+            text("SELECT max(inicio) FROM li_sync_log WHERE status = 'ok'")
+        ).scalar()
+
+
+def _mods_existentes(engine, tabela, chave):
+    with engine.connect() as conn:
+        rows = conn.execute(text(f'SELECT {chave}, data_modificacao FROM {tabela}'))
+        return {r[0]: r[1] for r in rows}
+
+
+def _upsert(engine, tabela, chave, registros):
+    if not registros:
+        return
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                f"""
+                INSERT INTO {tabela} ({chave}, data_modificacao, payload, sincronizado_em)
+                VALUES (:chave, :dm, CAST(:payload AS JSONB), now())
+                ON CONFLICT ({chave}) DO UPDATE
+                   SET data_modificacao = EXCLUDED.data_modificacao,
+                       payload = EXCLUDED.payload,
+                       sincronizado_em = now()
+                """
+            ),
+            [
+                {'chave': k, 'dm': dm, 'payload': json.dumps(p, ensure_ascii=False)}
+                for k, dm, p in registros
+            ],
+        )
+
+
+def _ts(valor):
+    if not valor:
+        return None
+    return pd.Timestamp(valor).to_pydatetime().replace(tzinfo=None)
+
+
+def sincronizar_pedidos(api, engine, desde=None):
+    """Busca os pedidos alterados desde `desde` (ou todos) e grava os detalhes."""
+    params = {}
+    if desde is not None:
+        # Margem de 1 dia para não perder nada por fuso ou atraso da API
+        params['since_atualizado'] = (desde - timedelta(days=1)).strftime('%Y-%m-%dT%H:%M:%S')
+
+    existentes = _mods_existentes(engine, 'li_raw_pedido', 'numero')
+    pendentes = []
+    for resumo in api.paginate('/pedido/search/', **params):
+        numero = resumo['numero']
+        dm = _ts(resumo.get('data_modificacao'))
+        if numero in existentes and existentes[numero] and dm and existentes[numero] >= dm:
+            continue
+        pendentes.append((numero, dm))
+
+    print(f'   {len(pendentes)} pedidos para baixar')
+    return _baixar_detalhes(
+        api, engine, 'li_raw_pedido', 'numero', pendentes,
+        lambda numero: f'/pedido/{numero}', 'pedidos',
+    )
+
+
+def _baixar_detalhes(api, engine, tabela, chave, pendentes, caminho, rotulo):
+    lote, total = [], 0
+    chaves = [k for k, _ in pendentes]
+    for (k, dm), detalhe in zip(pendentes, api.get_many([caminho(k) for k in chaves])):
+        lote.append((k, _ts(detalhe.get('data_modificacao')) or dm, detalhe))
+        total += 1
+        if len(lote) >= 50:
+            _upsert(engine, tabela, chave, lote)
+            print(f'   … {total}/{len(pendentes)} {rotulo}')
+            lote = []
+    _upsert(engine, tabela, chave, lote)
+    return total
+
+
+def sincronizar_clientes(api, engine, desde=None):
+    """Clientes em ordem de modificação decrescente; para ao alcançar `desde`."""
+    corte = (desde - timedelta(days=1)).replace(tzinfo=None) if desde is not None else None
+    existentes = _mods_existentes(engine, 'li_raw_cliente', 'id')
+    pendentes = []
+    for resumo in api.paginate('/cliente/', parallel=False, order_by='-data_modificacao'):
+        dm = _ts(resumo.get('data_modificacao'))
+        if corte is not None and dm is not None and dm < corte:
+            break
+        cid = resumo['id']
+        if cid in existentes and existentes[cid] and dm and existentes[cid] >= dm:
+            continue
+        pendentes.append((cid, dm))
+
+    print(f'   {len(pendentes)} clientes para baixar')
+    return _baixar_detalhes(
+        api, engine, 'li_raw_cliente', 'id', pendentes,
+        lambda cid: f'/cliente/{cid}', 'clientes',
+    )
+
+
+def _carregar_raw(engine, tabela):
+    with engine.connect() as conn:
+        return [r[0] for r in conn.execute(text(f'SELECT payload FROM {tabela}'))]
+
+
+# ============================================================
+# CONVERSÃO PARA O FORMATO DAS PLANILHAS
+# ============================================================
+
+def _br_datahora(valor):
+    if not valor:
+        return None
+    return pd.Timestamp(valor).strftime('%d/%m/%Y %H:%M:%S')
+
+
+def _iso_data(valor):
+    if not valor:
+        return None
+    return pd.Timestamp(valor).strftime('%Y-%m-%d')
+
+
+def _num(valor):
+    if valor is None or valor == '':
+        return None
+    f = float(valor)
+    return int(f) if f.is_integer() else f
+
+
+def _primeiro(lista):
+    return lista[0] if lista else {}
+
+
+def pedidos_para_planilha(pedidos):
+    linhas = []
+    for p in pedidos:
+        cli = p.get('cliente') or {}
+        ent = p.get('endereco_entrega') or {}
+        pag = _primeiro(p.get('pagamentos'))
+        env = _primeiro(p.get('envios'))
+
+        itens = [
+            {
+                'id': it.get('id'),
+                'linha': it.get('linha'),
+                'produto_id': id_from_uri((it.get('produto') or {}).get('resource_uri')
+                                          if isinstance(it.get('produto'), dict)
+                                          else it.get('produto')),
+                'id_externo': None,
+                'produto_id_pai': id_from_uri(it.get('produto_pai')),
+                'sku': it.get('sku'),
+                'quantidade': _num(it.get('quantidade')),
+                'nome': it.get('nome'),
+                'tipo': it.get('tipo'),
+                'preco_cheio': _num(it.get('preco_cheio')),
+                'preco_custo': _num(it.get('preco_custo')),
+                'preco_venda': _num(it.get('preco_venda')),
+                'preco_promocional': _num(it.get('preco_promocional')),
+                'preco_subtotal': _num(it.get('preco_subtotal')),
+            }
+            for it in (p.get('itens') or [])
+        ]
+
+        linhas.append({
+            'CLIENTE_EMAIL': cli.get('email'),
+            'PEDIDO_NUMERO': p.get('numero'),
+            'PEDIDO_SITUACAO': (p.get('situacao') or {}).get('nome'),
+            'PAGAMENTO_NOME': (pag.get('forma_pagamento') or {}).get('nome'),
+            'ENVIO_NOME': (env.get('forma_envio') or {}).get('nome'),
+            'PEDIDO_VALOR_SUBTOTAL': p.get('valor_subtotal'),
+            'PEDIDO_VALOR_ENVIO': p.get('valor_envio'),
+            'PEDIDO_VALOR_DESCONTO': p.get('valor_desconto'),
+            'PEDIDO_VALOR_TOTAL': p.get('valor_total'),
+            'PEDIDO_PESO_REAL': p.get('peso_real'),
+            'PEDIDO_DATA_CRIACAO': _br_datahora(p.get('data_criacao')),
+            'ENDERECO_ENTREGA_NOME': ent.get('nome'),
+            'ENDERECO_ENTREGA_TIPO': ent.get('tipo'),
+            'ENDERECO_ENTREGA_CPF': ent.get('cpf') or cli.get('cpf'),
+            'ENDERECO_ENTREGA_CNPJ': ent.get('cnpj'),
+            'ENDERECO_ENTREGA_RAZAO_SOCIAL': ent.get('razao_social'),
+            'ENDERECO_ENTREGA_IE': ent.get('ie'),
+            'CLIENTE_TELEFONE_PRINCIPAL': cli.get('telefone_principal'),
+            'CLIENTE_TELEFONE_COMERCIAL': cli.get('telefone_comercial'),
+            'CLIENTE_TELEFONE_CELULAR': cli.get('telefone_celular'),
+            'ENDERECO_ENTREGA_ENDERECO': ent.get('endereco'),
+            'ENDERECO_ENTREGA_NUMERO': ent.get('numero'),
+            'ENDERECO_ENTREGA_COMPLEMENTO': ent.get('complemento'),
+            'ENDERECO_ENTREGA_REFERENCIA': ent.get('referencia'),
+            'ENDERECO_ENTREGA_BAIRRO': ent.get('bairro'),
+            'ENDERECO_ENTREGA_CIDADE': ent.get('cidade'),
+            'ENDERECO_ENTREGA_ESTADO': ent.get('estado'),
+            'ENDERECO_ENTREGA_CEP': ent.get('cep'),
+            'ENDERECO_PAGAMENTO_NOME': ent.get('nome'),
+            'UTM_CAMPAIGN': p.get('utm_campaign'),
+            'ITEMS_JSON': json.dumps(itens, ensure_ascii=False),
+            'PEDIDO_OBSERVACAO': p.get('cliente_obs'),
+        })
+
+    df = pd.DataFrame(linhas)
+    return df.sort_values('PEDIDO_NUMERO', ascending=False).reset_index(drop=True)
+
+
+def clientes_para_planilha(clientes):
+    linhas = []
+    for c in clientes:
+        enderecos = [e for e in (c.get('enderecos') or []) if isinstance(e, dict)]
+        end = next((e for e in enderecos if e.get('principal')), _primeiro(enderecos))
+        linhas.append({
+            'id': c.get('id'),
+            'email': c.get('email'),
+            'nome': c.get('nome'),
+            'grupo': (c.get('grupo') or {}).get('nome') if isinstance(c.get('grupo'), dict) else c.get('grupo'),
+            'ativo': None,
+            'sexo': c.get('sexo'),
+            'data-nascimento': _iso_data(c.get('data_nascimento')),
+            'tipo': c.get('tipo'),
+            'rg': c.get('rg'),
+            'cpf': c.get('cpf'),
+            'cnpj': c.get('cnpj'),
+            'razao-social': c.get('razao_social'),
+            'ie': c.get('ie'),
+            'telefone-principal': c.get('telefone_principal'),
+            'telefone-comercial': c.get('telefone_comercial'),
+            'telefone-celular': c.get('telefone_celular'),
+            'endereco': end.get('endereco'),
+            'numero': end.get('numero'),
+            'complemento': end.get('complemento'),
+            'referencia': end.get('referencia'),
+            'bairro': end.get('bairro'),
+            'cidade': end.get('cidade'),
+            'estado': end.get('estado'),
+            'cep': end.get('cep'),
+            'pais': end.get('pais'),
+            'data-criacao': _iso_data(c.get('data_criacao')),
+            'situacao': None,
+        })
+    df = pd.DataFrame(linhas)
+    return df.sort_values('id').reset_index(drop=True)
+
+
+TIPO_PRODUTO = {
+    'normal': 'sem-variacao',
+    'atributo': 'com-variacao',
+    'atributo_opcao': 'variacao',
+}
+
+
+def produtos_para_planilha(api):
+    categorias = {c['id']: c for c in api.paginate('/categoria/')}
+
+    def nome_raiz(cat_uri):
+        cid = id_from_uri(cat_uri)
+        visitados = set()
+        while cid in categorias and categorias[cid].get('categoria_pai') and cid not in visitados:
+            visitados.add(cid)
+            cid = id_from_uri(categorias[cid]['categoria_pai'])
+        return categorias.get(cid, {}).get('nome')
+
+    estoque = {
+        id_from_uri(e.get('produto')): e.get('quantidade')
+        for e in api.paginate('/produto_estoque/')
+    }
+    produtos = [p for p in api.paginate('/produto/') if not p.get('removido')]
+
+    sku_por_id = {p['id']: p.get('sku') for p in produtos}
+    pai_por_filho = {}
+    for p in produtos:
+        for filho in p.get('filhos') or []:
+            pai_por_filho[id_from_uri(filho)] = p.get('sku')
+
+    linhas = []
+    for p in produtos:
+        cats = p.get('categorias') or []
+        sku_pai = pai_por_filho.get(p['id'])
+        if sku_pai is None and p.get('pai'):
+            sku_pai = sku_por_id.get(id_from_uri(p['pai']))
+        linhas.append({
+            'id': p['id'],
+            'tipo': TIPO_PRODUTO.get(p.get('tipo'), p.get('tipo')),
+            'sku-pai': sku_pai,
+            'sku': p.get('sku'),
+            'ativo': 'S' if p.get('ativo') else 'N',
+            'nome': p.get('nome'),
+            'estoque-quantidade': estoque.get(p['id'], 0),
+            'categoria-nome-nivel-1': nome_raiz(cats[0]) if cats else None,
+        })
+    df = pd.DataFrame(linhas)
+    return df.sort_values('id').reset_index(drop=True)
+
+
+# ============================================================
+# EXECUÇÃO
+# ============================================================
+
+def extrair(engine, completo=False):
+    api = LojaIntegradaAPI()
+    garantir_tabelas(engine)
+
+    desde = None if completo else ultimo_sync_ok(engine)
+    print('🔄 Sincronizando pedidos' + (f' alterados desde {desde:%d/%m/%Y %H:%M}' if desde else ' (carga completa)'))
+    n_pedidos = sincronizar_pedidos(api, engine, desde)
+    print(f'✅ {n_pedidos} pedidos novos/alterados')
+
+    print('🔄 Sincronizando clientes')
+    n_clientes = sincronizar_clientes(api, engine, desde)
+    print(f'✅ {n_clientes} clientes novos/alterados')
+
+    print('🔄 Lendo produtos, estoque e categorias')
+    df_produtos = produtos_para_planilha(api)
+
+    df_pedidos = pedidos_para_planilha(_carregar_raw(engine, 'li_raw_pedido'))
+    df_clientes = clientes_para_planilha(_carregar_raw(engine, 'li_raw_cliente'))
+
+    os.makedirs(STAGING_DIR, exist_ok=True)
+    df_pedidos.to_csv(f'{STAGING_DIR}/pedidos.csv', index=False)
+    df_clientes.to_csv(f'{STAGING_DIR}/clientes.csv', index=False)
+    df_produtos.to_csv(f'{STAGING_DIR}/produtos.csv', index=False)
+
+    print(
+        f'✅ Staging gerado pela API: {len(df_pedidos)} pedidos, '
+        f'{len(df_clientes)} clientes, {len(df_produtos)} produtos '
+        f'({api.requests_made} requisições)'
+    )
+    return {
+        'pedidos_atualizados': n_pedidos,
+        'clientes_atualizados': n_clientes,
+        'requisicoes': api.requests_made,
+    }

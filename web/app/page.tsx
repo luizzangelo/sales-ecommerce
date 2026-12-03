@@ -1,0 +1,388 @@
+import { Suspense } from 'react';
+import { io } from 'next/cache';
+import { getSalesData } from '@/lib/data';
+import { calcularPainel, nomeMes, rotuloMesLongo, type Painel } from '@/lib/metrics';
+import { dataBR, dataHoraBR, inteiro, moeda, moedaCurta, pct } from '@/lib/format';
+import { MonthPicker, RefreshButton } from '@/components/Controls';
+import { Donut, MonthlyBars } from '@/components/Charts';
+
+type Props = { searchParams: Promise<{ [k: string]: string | string[] | undefined }> };
+
+export default function Page({ searchParams }: Props) {
+  return (
+    <div className="app-shell">
+      <header className="masthead">
+        <div className="brand-lockup">
+          <span className="brand-mark" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </span>
+          <div>
+            <p className="eyebrow">Painel de vendas</p>
+            <h1>
+              Usenanô <em>Vendas</em>
+            </h1>
+          </div>
+        </div>
+        <Suspense fallback={<div className="status-badge">Conectando…</div>}>
+          <SyncBadge />
+        </Suspense>
+      </header>
+      <main>
+        <Suspense fallback={<Carregando />}>
+          <Conteudo searchParams={searchParams} />
+        </Suspense>
+      </main>
+      <footer>
+        <span>Usenanô · Loja Integrada</span>
+        <span>Pedidos cancelados e com pagamento devolvido não entram nos números.</span>
+      </footer>
+    </div>
+  );
+}
+
+async function lerUltimaSync(): Promise<string | null | undefined> {
+  try {
+    return (await getSalesData()).ultimaSync;
+  } catch {
+    return undefined; // banco indisponível
+  }
+}
+
+function horasDesde(iso: string) {
+  return (Date.now() - new Date(iso).getTime()) / 36e5;
+}
+
+async function SyncBadge() {
+  await io();
+  const ultimaSync = await lerUltimaSync();
+  if (ultimaSync === undefined) return null;
+  if (ultimaSync === null) {
+    return <div className="status-badge stale"><span /> Aguardando 1ª sincronização</div>;
+  }
+  const atrasado = horasDesde(ultimaSync) > 12;
+  return (
+    <div className={`status-badge${atrasado ? ' stale' : ''}`}>
+      <span /> Sincronizado em {dataHoraBR(ultimaSync)}
+    </div>
+  );
+}
+
+function Carregando() {
+  return (
+    <section aria-label="Carregando">
+      <div className="loading-line"><span /></div>
+      <div className="skeleton-grid"><div /><div /><div /><div /></div>
+      <div className="skeleton-block" />
+    </section>
+  );
+}
+
+async function Conteudo({ searchParams }: Props) {
+  const sp = await searchParams;
+  await io();
+  const mesParam = typeof sp.mes === 'string' ? sp.mes : undefined;
+
+  let painel: Painel | null = null;
+  try {
+    painel = calcularPainel(await getSalesData(), mesParam);
+  } catch (e) {
+    console.error(e);
+  }
+  if (!painel) {
+    return (
+      <section className="state-card">
+        <div className="state-icon">!</div>
+        <h2>Não foi possível carregar os dados</h2>
+        <p>O banco de dados não respondeu. Se o projeto do Supabase estiver pausado, reative-o e recarregue a página.</p>
+      </section>
+    );
+  }
+
+  const p = painel;
+  const mesNome = nomeMes(p.mes);
+  const opcoes = p.mesesDisponiveis.map((m, i) => ({
+    valor: m,
+    rotulo: i === 0 && m === p.hoje.slice(0, 7) ? `Este mês · ${rotuloMesLongo(m)}` : rotuloMesLongo(m),
+  }));
+
+  return (
+    <>
+      <section className="page-hero">
+        <div>
+          <p className="eyebrow">{p.ehMesAtual ? `Até ${dataBR(p.hoje)}` : 'Mês fechado'}</p>
+          <h2>
+            Vendas de <span>{mesNome}</span>
+          </h2>
+          <p className="lead">
+            Faturamento, pedidos e clientes da loja, com os dados puxados direto da Loja Integrada.
+          </p>
+        </div>
+        <div className="hero-actions">
+          <MonthPicker opcoes={opcoes} atual={p.mes} />
+          <RefreshButton />
+        </div>
+      </section>
+
+      <section className="section" aria-labelledby="t-resumo">
+        <div className="section-title-row">
+          <div>
+            <p className="eyebrow">Resumo do mês</p>
+            <h2 id="t-resumo">Principais números</h2>
+          </div>
+          <span className="caption">
+            {p.ehMesAtual
+              ? `Comparado a 1–${p.diaAtual} de ${nomeMes(p.mesAnterior)} (mesmo período)`
+              : `Comparado a ${nomeMes(p.mesAnterior)}`}
+          </span>
+        </div>
+        <Kpis painel={p} />
+      </section>
+
+      <section className="section" aria-labelledby="t-12m">
+        <div className="section-title-row">
+          <div>
+            <p className="eyebrow">Tendência</p>
+            <h2 id="t-12m">Últimos 12 meses</h2>
+          </div>
+          <span className="caption">Faturamento = total do pedido menos o frete</span>
+        </div>
+        <div className="chart-grid">
+          <article className="card span-3">
+            <CardHeading cor="var(--blue)" titulo="Faturamento por mês" nota={`Total no período: ${moeda(p.serie.reduce((s, x) => s + x.faturamento, 0))}`} />
+            <div className="chart-wrap">
+              <MonthlyBars id="fat" cor="#5f7bea" formato="moeda" dados={p.serie.map((s) => ({ rotulo: s.rotulo, valor: s.faturamento, destaque: s.mes === p.mes }))} />
+            </div>
+          </article>
+        </div>
+        <div className="chart-grid two" style={{ marginTop: 14 }}>
+          <article className="card">
+            <CardHeading cor="var(--violet)" titulo="Pedidos por mês" nota={`${inteiro(p.serie.reduce((s, x) => s + x.pedidos, 0))} pedidos`} />
+            <div className="chart-wrap short">
+              <MonthlyBars id="ped" cor="#8b68df" formato="inteiro" dados={p.serie.map((s) => ({ rotulo: s.rotulo, valor: s.pedidos, destaque: s.mes === p.mes }))} />
+            </div>
+          </article>
+          <article className="card">
+            <CardHeading cor="var(--mint)" titulo="Ticket médio por mês" nota="Faturamento ÷ pedidos" />
+            <div className="chart-wrap short">
+              <MonthlyBars id="tkt" cor="#22a77c" formato="moeda" dados={p.serie.map((s) => ({ rotulo: s.rotulo, valor: s.ticket, destaque: s.mes === p.mes }))} />
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section className="section" aria-labelledby="t-mix">
+        <div className="section-title-row">
+          <div>
+            <p className="eyebrow">Detalhes de {mesNome}</p>
+            <h2 id="t-mix">Como a loja vendeu</h2>
+          </div>
+        </div>
+        <div className="chart-grid">
+          <article className="card">
+            <CardHeading cor="var(--blue)" titulo="Formas de pagamento" nota="por faturamento" />
+            <Donut
+              dados={p.pagamentos}
+              formato="moeda"
+              centro={moedaCurta(p.pagamentos.reduce((s, d) => s + d.valor, 0))}
+              centroLegenda="faturado"
+            />
+          </article>
+          <article className="card">
+            <CardHeading cor="var(--cyan)" titulo="Tipo de envio" nota="por pedidos" />
+            <Donut
+              dados={p.envios}
+              formato="inteiro"
+              centro={inteiro(p.envios.reduce((s, d) => s + d.valor, 0))}
+              centroLegenda="pedidos"
+            />
+          </article>
+          <article className="card span-3-md">
+            <CardHeading cor="var(--violet)" titulo="Top 5 produtos" nota="peças vendidas" />
+            <TopProdutos painel={p} />
+          </article>
+        </div>
+      </section>
+
+      <section className="section" aria-labelledby="t-clientes">
+        <div className="section-title-row">
+          <div>
+            <p className="eyebrow">Clientes e meta</p>
+            <h2 id="t-clientes">Quem mais compra</h2>
+          </div>
+          <span className="caption">Clientes: 12 meses até o fim de {mesNome}</span>
+        </div>
+        <div className="chart-grid">
+          <article className="card span-2">
+            <CardHeading cor="var(--amber)" titulo="Melhores clientes · Top 10" nota="por valor comprado" />
+            <TopClientes painel={p} />
+          </article>
+          <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
+            <article className="card">
+              <CardHeading cor="var(--mint)" titulo="Meta de vendas" nota={`Meta: ${moeda(p.meta.alvo)}`} />
+              <Meta painel={p} />
+            </article>
+            <article className="card">
+              <CardHeading cor="var(--coral)" titulo="Idade da base de clientes" nota={`${inteiro(p.totalIdades)} com nascimento`} />
+              <Donut dados={p.idades} formato="inteiro" centro={inteiro(p.totalIdades)} centroLegenda="clientes" />
+            </article>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function CardHeading({ cor, titulo, nota }: { cor: string; titulo: string; nota?: string }) {
+  return (
+    <div className="card-heading">
+      <div>
+        <span className="metric-dot" style={{ ['--tint' as string]: cor }} />
+        <h3>{titulo}</h3>
+      </div>
+      {nota && <p>{nota}</p>}
+    </div>
+  );
+}
+
+const KPI_INFO = {
+  faturamento: { titulo: 'Faturamento', cor: 'var(--blue)', fmt: moeda },
+  pedidos: { titulo: 'Pedidos', cor: 'var(--violet)', fmt: inteiro },
+  ticket: { titulo: 'Ticket médio', cor: 'var(--mint)', fmt: moeda },
+  produtos: { titulo: 'Peças vendidas', cor: 'var(--amber)', fmt: inteiro },
+} as const;
+
+function Kpis({ painel }: { painel: Painel }) {
+  return (
+    <div className="kpi-grid">
+      {painel.kpis.map((k) => {
+        const info = KPI_INFO[k.chave];
+        const dir = k.delta == null || Math.abs(k.delta) < 0.05 ? 'flat' : k.delta > 0 ? 'up' : 'down';
+        return (
+          <article key={k.chave} className="kpi-card" style={{ ['--tint' as string]: info.cor }}>
+            <div className="kpi-label">
+              <span className="metric-dot" />
+              {info.titulo}
+            </div>
+            <div className="kpi-value">{info.fmt(k.valor)}</div>
+            <div className={`kpi-delta ${dir}`}>
+              <strong>
+                {k.delta == null ? '—' : `${k.delta > 0 ? '▲' : k.delta < 0 ? '▼' : ''} ${pct(Math.abs(k.delta))}`}
+              </strong>
+              <span>antes: {info.fmt(k.anterior)}</span>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function TopProdutos({ painel }: { painel: Painel }) {
+  const max = painel.topProdutos[0]?.valor ?? 0;
+  if (!max) return <div className="empty">Nenhuma peça vendida neste mês.</div>;
+  return (
+    <ol className="rank-list">
+      {painel.topProdutos.map((t, i) => (
+        <li key={t.nome}>
+          <div className="rank-top">
+            <span title={t.nome}>
+              <em>{i + 1}</em>
+              {t.nome}
+            </span>
+            <b>{inteiro(t.valor)} {t.valor === 1 ? 'peça' : 'peças'}</b>
+          </div>
+          <div className="rank-bar">
+            <i style={{ width: `${(t.valor / max) * 100}%` }} />
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function iniciais(nome: string) {
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  return ((partes[0]?.[0] ?? '') + (partes.length > 1 ? partes[partes.length - 1][0] : '')).toUpperCase() || '?';
+}
+
+function TopClientes({ painel }: { painel: Painel }) {
+  if (!painel.topClientes.length) return <div className="empty">Sem pedidos no período.</div>;
+  return (
+    <div className="table-scroll">
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>Cliente</th>
+            <th className="num">Total comprado</th>
+            <th className="num">Pedidos</th>
+            <th className="num">Ticket médio</th>
+            <th className="num">Última compra</th>
+          </tr>
+        </thead>
+        <tbody>
+          {painel.topClientes.map((c, i) => (
+            <tr key={i}>
+              <td>
+                <div className="client-cell">
+                  <span className="rank-num">{i + 1}</span>
+                  <span className="avatar">{iniciais(c.nome)}</span>
+                  <span>{c.nome}</span>
+                </div>
+              </td>
+              <td className="num"><b>{moeda(c.total)}</b></td>
+              <td className="num">{inteiro(c.compras)}</td>
+              <td className="num">{moeda(c.ticket)}</td>
+              <td className="num">{dataBR(c.ultima)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Meta({ painel }: { painel: Painel }) {
+  const { meta } = painel;
+  const r = 80;
+  const c = 2 * Math.PI * r;
+  const frac = Math.min(meta.pct, 100) / 100;
+  const atingida = meta.pct >= 100;
+  return (
+    <div className="goal-layout">
+      <div className="goal-ring">
+        <svg width="190" height="190" viewBox="0 0 190 190" aria-hidden="true">
+          <circle cx="95" cy="95" r={r} fill="none" stroke="var(--surface-3)" strokeWidth="14" />
+          <circle
+            cx="95"
+            cy="95"
+            r={r}
+            fill="none"
+            stroke={atingida ? 'var(--success)' : 'var(--mint)'}
+            strokeWidth="14"
+            strokeLinecap="round"
+            strokeDasharray={`${c * frac} ${c}`}
+          />
+        </svg>
+        <div className="center">
+          <strong>{pct(meta.pct, 0)}</strong>
+          <span>da meta</span>
+        </div>
+      </div>
+      <div className="goal-facts">
+        <div><span>Vendido</span><b>{moeda(meta.valor)}</b></div>
+        <div>
+          <span>{atingida ? 'Acima da meta' : 'Falta'}</span>
+          <b className={atingida ? 'ok' : ''}>{moeda(Math.abs(meta.alvo - meta.valor))}</b>
+        </div>
+        {painel.ehMesAtual && (
+          <div>
+            <span>Projeção do mês</span>
+            <b className={meta.projecao >= meta.alvo ? 'ok' : ''}>{moeda(meta.projecao)}</b>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
