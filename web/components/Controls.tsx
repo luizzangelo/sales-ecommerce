@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { dispararAtualizacao, recarregarPainel, statusAtualizacao } from '@/app/actions';
 
@@ -9,6 +9,7 @@ type Opcao = { valor: string; rotulo: string };
 export function MonthPicker({ opcoes, atual }: { opcoes: Opcao[]; atual: string }) {
   const router = useRouter();
   const params = useSearchParams();
+  const caminho = usePathname();
   const [pending, start] = useTransition();
 
   return (
@@ -20,7 +21,7 @@ export function MonthPicker({ opcoes, atual }: { opcoes: Opcao[]; atual: string 
           const p = new URLSearchParams(params.toString());
           if (e.target.value === opcoes[0]?.valor) p.delete('mes');
           else p.set('mes', e.target.value);
-          start(() => router.push(p.size ? `/?${p}` : '/', { scroll: false }));
+          start(() => router.push(p.size ? `${caminho}?${p}` : caminho, { scroll: false }));
         }}
       >
         {opcoes.map((o) => (

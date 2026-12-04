@@ -24,6 +24,7 @@ sys.path.insert(0, str(ETL))
 load_dotenv(ROOT / '.env')
 
 from extract_api import PG_CONNECT_ARGS, extrair, garantir_tabelas  # noqa: E402
+from extract_meta import sincronizar_meta  # noqa: E402
 
 # Os logs do GitHub Actions podem ser públicos: mascara CPFs (11 dígitos),
 # e-mails e telefones que as mensagens de erro do transform.py listam.
@@ -75,6 +76,10 @@ def main():
 
     try:
         stats = extrair(engine, completo=args.completo)
+        try:
+            sincronizar_meta(engine, completo=args.completo)
+        except Exception as e:  # a falha da Meta não impede a carga da loja
+            print(f'⚠️  Meta Ads não atualizado: {e}')
         rodar('transform.py')
         if not args.sem_carga:
             rodar('load_to_db.py')

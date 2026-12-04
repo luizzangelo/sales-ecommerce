@@ -8,47 +8,60 @@ import {
   LabelList,
   Pie,
   PieChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
 
-type Formato = 'moeda' | 'inteiro';
+type Formato = 'moeda' | 'inteiro' | 'decimal';
 
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const brl0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
 const int = new Intl.NumberFormat('pt-BR');
 
-const fmt = (f: Formato, v: number) => (f === 'moeda' ? brl.format(v) : int.format(Math.round(v)));
+const dec = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const fmt = (f: Formato, v: number) =>
+  f === 'moeda' ? brl.format(v) : f === 'decimal' ? dec.format(v) : int.format(Math.round(v));
 const fmtCurto = (f: Formato, v: number) =>
-  f === 'moeda' ? (v >= 10000 ? `R$ ${compact.format(v)}` : brl0.format(v)) : int.format(Math.round(v));
+  f === 'moeda'
+    ? v >= 10000 ? `R$ ${compact.format(v)}` : brl0.format(v)
+    : f === 'decimal' ? dec.format(v) : int.format(Math.round(v));
 
 export const PALETA = ['#5f7bea', '#8b68df', '#22a77c', '#d69027', '#db6c66', '#2a9dbb', '#9aa3b5'];
 
-type Ponto = { rotulo: string; valor: number; destaque?: boolean };
+type Ponto = { rotulo: string; valor: number; destaque?: boolean; cor?: string };
+type Linha = { valor: number; cor: string; tracejada?: boolean };
 
 export function MonthlyBars({
   dados,
   cor,
   formato,
   id,
+  linhas = [],
 }: {
   dados: Ponto[];
   cor: string;
   formato: Formato;
   id: string;
+  /** Linhas de referência (ex.: ROAS de empate e alvo). */
+  linhas?: Linha[];
 }) {
-  const max = Math.max(...dados.map((d) => d.valor), 0);
+  const max = Math.max(...dados.map((d) => d.valor), ...linhas.map((l) => l.valor), 0);
+  const cores = [...new Set([cor, ...dados.map((d) => d.cor ?? cor)])];
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={dados} margin={{ top: 24, right: 4, left: 4, bottom: 0 }}>
         <defs>
-          <linearGradient id={`g-${id}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={cor} stopOpacity={1} />
-            <stop offset="100%" stopColor={cor} stopOpacity={0.35} />
-          </linearGradient>
+          {cores.map((c, i) => (
+            <linearGradient key={c} id={`g-${id}-${i}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={c} stopOpacity={1} />
+              <stop offset="100%" stopColor={c} stopOpacity={0.35} />
+            </linearGradient>
+          ))}
         </defs>
         <CartesianGrid vertical={false} strokeDasharray="3 4" />
         <XAxis dataKey="rotulo" tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={6} tickMargin={8} />
@@ -66,7 +79,7 @@ export function MonthlyBars({
         />
         <Bar dataKey="valor" radius={[6, 6, 2, 2]} maxBarSize={38}>
           {dados.map((d, i) => (
-            <Cell key={i} fill={d.destaque ? cor : `url(#g-${id})`} />
+            <Cell key={i} fill={d.destaque ? d.cor ?? cor : `url(#g-${id}-${cores.indexOf(d.cor ?? cor)})`} />
           ))}
           <LabelList
             dataKey="valor"
@@ -75,6 +88,17 @@ export function MonthlyBars({
             formatter={(v: unknown) => (Number(v) ? fmtCurto(formato, Number(v)) : '')}
           />
         </Bar>
+        {linhas.map((l, i) => (
+          <ReferenceLine
+            key={i}
+            y={l.valor}
+            stroke={l.cor}
+            strokeWidth={2}
+            strokeOpacity={0.7}
+            strokeDasharray={l.tracejada ? '6 5' : undefined}
+            ifOverflow="extendDomain"
+          />
+        ))}
       </BarChart>
     </ResponsiveContainer>
   );

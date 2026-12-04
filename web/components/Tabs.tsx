@@ -1,0 +1,39 @@
+'use client';
+
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+
+export type Aba = 'vendas' | 'financeiro';
+
+const ABAS: { id: Aba; rotulo: string; href: string }[] = [
+  { id: 'vendas', rotulo: 'Vendas', href: '/' },
+  { id: 'financeiro', rotulo: 'Financeiro & Marketing', href: '/financeiro' },
+];
+
+function Nav({ ativa, mes }: { ativa: Aba; mes?: string | null }) {
+  return (
+    <nav className="tabs" aria-label="Abas do painel">
+      {ABAS.map((a) => (
+        <Link
+          key={a.id}
+          href={mes ? `${a.href}?mes=${mes}` : a.href}
+          aria-current={a.id === ativa ? 'page' : undefined}
+          className={a.id === ativa ? 'active' : undefined}
+        >
+          {a.rotulo}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** Abas do topo; mantém o mês escolhido ao trocar de aba. */
+export function Tabs({ ativa }: { ativa: Aba }) {
+  const params = useSearchParams();
+  return <Nav ativa={ativa} mes={params.get('mes')} />;
+}
+
+/** Mesmas abas sem o mês: aparece enquanto a URL ainda não foi lida. */
+export function TabsFixas({ ativa }: { ativa: Aba }) {
+  return <Nav ativa={ativa} />;
+}

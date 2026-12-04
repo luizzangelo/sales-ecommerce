@@ -1,12 +1,12 @@
 import { Suspense } from 'react';
 import { io } from 'next/cache';
+import { Masthead } from '@/components/Masthead';
 import { getMetas, getSalesData } from '@/lib/data';
 import { calcularPainel, nomeMes, rotuloMesCurto, rotuloMesLongo, type Painel } from '@/lib/metrics';
-import { dataBR, dataHoraBR, inteiro, moeda, moedaCurta, pct } from '@/lib/format';
+import { dataBR, inteiro, moeda, moedaCurta, pct } from '@/lib/format';
 import { MonthPicker, RefreshButton } from '@/components/Controls';
 import { Donut, MonthlyBars } from '@/components/Charts';
 import { MetaEditor } from '@/components/MetaEditor';
-import { Borboleta } from '@/components/Borboleta';
 import { coresEnvio, coresPagamento } from '@/lib/cores';
 
 type Props = { searchParams: Promise<{ [k: string]: string | string[] | undefined }> };
@@ -14,22 +14,7 @@ type Props = { searchParams: Promise<{ [k: string]: string | string[] | undefine
 export default function Page({ searchParams }: Props) {
   return (
     <div className="app-shell">
-      <header className="masthead">
-        <div className="brand-lockup">
-          <span className="brand-mark" aria-hidden="true">
-            <Borboleta />
-          </span>
-          <div>
-            <p className="eyebrow">Painel de vendas</p>
-            <h1>
-              Usenanô <em>Vendas</em>
-            </h1>
-          </div>
-        </div>
-        <Suspense fallback={<div className="status-badge">Conectando…</div>}>
-          <SyncBadge />
-        </Suspense>
-      </header>
+      <Masthead destaque="Vendas" aba="vendas" />
       <main>
         <Suspense fallback={<Carregando />}>
           <Conteudo searchParams={searchParams} />
@@ -39,33 +24,6 @@ export default function Page({ searchParams }: Props) {
         <span>Usenanô · Loja Integrada</span>
         <span>Pedidos cancelados e com pagamento devolvido não entram nos números.</span>
       </footer>
-    </div>
-  );
-}
-
-async function lerUltimaSync(): Promise<string | null | undefined> {
-  try {
-    return (await getSalesData()).ultimaSync;
-  } catch {
-    return undefined; // banco indisponível
-  }
-}
-
-function horasDesde(iso: string) {
-  return (Date.now() - new Date(iso).getTime()) / 36e5;
-}
-
-async function SyncBadge() {
-  await io();
-  const ultimaSync = await lerUltimaSync();
-  if (ultimaSync === undefined) return null;
-  if (ultimaSync === null) {
-    return <div className="status-badge stale"><span /> Aguardando 1ª sincronização</div>;
-  }
-  const atrasado = horasDesde(ultimaSync) > 12;
-  return (
-    <div className={`status-badge${atrasado ? ' stale' : ''}`}>
-      <span /> Sincronizado em {dataHoraBR(ultimaSync)}
     </div>
   );
 }

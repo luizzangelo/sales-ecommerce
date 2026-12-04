@@ -51,6 +51,40 @@ CREATE TABLE IF NOT EXISTS li_sync_log (
     requisicoes           INT,
     mensagem              TEXT
 );
+CREATE TABLE IF NOT EXISTS li_produto (
+    id                BIGINT PRIMARY KEY,
+    nome              TEXT,
+    sku               TEXT,
+    url               TEXT,
+    ativo             BOOLEAN,
+    atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS meta_ads_mensal (
+    mes               CHAR(7) PRIMARY KEY,
+    gasto             NUMERIC NOT NULL DEFAULT 0,
+    compras           INT,
+    valor_compras     NUMERIC,
+    impressoes        BIGINT,
+    cliques           BIGINT,
+    atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS fin_config (
+    id                INT PRIMARY KEY DEFAULT 1,
+    dados             JSONB NOT NULL DEFAULT '{}'::jsonb,
+    atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS fin_custo_fixo (
+    id                SERIAL PRIMARY KEY,
+    nome              TEXT NOT NULL,
+    valor             NUMERIC NOT NULL,
+    ordem             INT NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS fin_custo_peca (
+    produto           TEXT PRIMARY KEY,
+    nome              TEXT NOT NULL,
+    custo             NUMERIC NOT NULL,
+    atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 """
 
 
@@ -352,7 +386,39 @@ def produtos_para_planilha(api):
             'categoria-nome-nivel-1': nome_raiz(cats[0]) if cats else None,
         })
     df = pd.DataFrame(linhas)
-    return df.sort_values('id').reset_index(drop=True)
+    return df.sort_values('id').reset_index(drop=True), produtos
+
+
+def salvar_produtos(engine, produtos):
+    """Guarda nome e link de cada produto principal (as variações não têm nome),
+    para o painel abrir a peça no site."""
+    linhas = [
+        {
+            'id': p['id'],
+            'nome': (p.get('nome') or '').strip(),
+            'sku': p.get('sku'),
+            'url': p.get('url'),
+            'ativo': bool(p.get('ativo')),
+        }
+        for p in produtos
+        if (p.get('nome') or '').strip() and p.get('tipo') != 'atributo_opcao'
+    ]
+    if not linhas:
+        return 0
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO li_produto (id, nome, sku, url, ativo, atualizado_em)
+                VALUES (:id, :nome, :sku, :url, :ativo, now())
+                ON CONFLICT (id) DO UPDATE
+                   SET nome = EXCLUDED.nome, sku = EXCLUDED.sku, url = EXCLUDED.url,
+                       ativo = EXCLUDED.ativo, atualizado_em = now()
+                """
+            ),
+            linhas,
+        )
+    return len(linhas)
 
 
 # ============================================================
@@ -373,7 +439,8 @@ def extrair(engine, completo=False):
     print(f'✅ {n_clientes} clientes novos/alterados')
 
     print('🔄 Lendo produtos, estoque e categorias')
-    df_produtos = produtos_para_planilha(api)
+    df_produtos, produtos = produtos_para_planilha(api)
+    print(f'✅ {salvar_produtos(engine, produtos)} links de produtos atualizados')
 
     df_pedidos = pedidos_para_planilha(_carregar_raw(engine, 'li_raw_pedido'))
     df_clientes = clientes_para_planilha(_carregar_raw(engine, 'li_raw_cliente'))

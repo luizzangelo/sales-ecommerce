@@ -33,4 +33,5 @@ jobs:
           LI_CHAVE_API: ${{ secrets.LI_CHAVE_API }}
           LI_CHAVE_APLICACAO: ${{ secrets.LI_CHAVE_APLICACAO }}
           LI_TOKEN_PERSONAL: ${{ secrets.LI_TOKEN_PERSONAL }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
         run: python scripts/run_pipeline.py

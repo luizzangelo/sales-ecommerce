@@ -1,0 +1,464 @@
+import type { DadosFinanceiro, ItemFin, Premissas } from './financeiro-data';
+import { SITUACOES_EXCLUIDAS, hojeSaoPaulo, rotuloMesCurto, somarMeses } from './metrics';
+import { chaveProduto } from './numero';
+
+export const LIMITE_MEI = 81000;
+
+type Pedido = {
+  numero: number;
+  mes: string;
+  dia: string;
+  cliente: string;
+  receita: number;
+  total: number;
+  envio: number;
+  pagamento: string;
+  envioNome: string;
+  custoPecas: number;
+};
+
+type Linha = {
+  receita: number;
+  custoPecas: number;
+  taxaPag: number;
+  taxaLi: number;
+  embalagem: number;
+  motoboy: number;
+  freteGratis: number;
+  imposto: number;
+  mc: number;
+};
+
+const ZERO: Linha = { receita: 0, custoPecas: 0, taxaPag: 0, taxaLi: 0, embalagem: 0, motoboy: 0, freteGratis: 0, imposto: 0, mc: 0 };
+
+const diaNum = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) / 864e5;
+
+function mediana(xs: number[]) {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+/** Custo médio do sistema por peça (só valores > 0), para quem cai na regra 2. */
+function custoDoItem(it: ItemFin, p: Premissas, override: number | undefined) {
+  if (override != null) return override;
+  if (it.custo != null && it.custo > 0) return it.custo * (1 + p.ajusteCusto / 100);
+  return (it.preco || it.precoEfetivo) / (p.divisorSemCusto || 2);
+}
+
+function montarPedidos(d: DadosFinanceiro, p: Premissas) {
+  const itens = d.itens.filter((i) => !SITUACOES_EXCLUIDAS.has(i.situacao ?? ''));
+  const pedidos = new Map<number, Pedido>();
+  for (const it of itens) {
+    let ped = pedidos.get(it.pedido);
+    if (!ped) {
+      ped = {
+        numero: it.pedido,
+        mes: it.data.slice(0, 7),
+        dia: it.data.slice(0, 10),
+        cliente: it.cliente,
+        receita: it.total - it.envio,
+        total: it.total,
+        envio: it.envio,
+        pagamento: it.pagamento ?? '',
+        envioNome: it.envioNome ?? '',
+        custoPecas: 0,
+      };
+      pedidos.set(it.pedido, ped);
+    }
+    ped.custoPecas += it.qtd * custoDoItem(it, p, d.custosPeca[chaveProduto(it.produto)]);
+  }
+  return { itens, pedidos: [...pedidos.values()] };
+}
+
+function linhaDoPedido(o: Pedido, p: Premissas): Linha {
+  const pct = /pix/i.test(o.pagamento) ? p.pix : /mercado\s*pago/i.test(o.pagamento) ? p.cartao : 0;
+  const retirada = /retir/i.test(o.envioNome);
+  const moto = /motoboy/i.test(o.envioNome);
+  const l: Linha = {
+    receita: o.receita,
+    custoPecas: o.custoPecas,
+    taxaPag: (o.total * pct) / 100,
+    taxaLi: (o.total * p.li) / 100,
+    embalagem: p.embalagem,
+    motoboy: moto && o.envio > 0 ? p.motoboy : 0,
+    freteGratis: !retirada && o.envioNome && o.envio === 0 ? p.freteGratis : 0,
+    imposto: p.regime === 'simples' ? (o.receita * p.aliquotaSimples) / 100 : 0,
+    mc: 0,
+  };
+  l.mc = l.receita - l.custoPecas - l.taxaPag - l.taxaLi - l.embalagem - l.motoboy - l.freteGratis - l.imposto;
+  return l;
+}
+
+function somar(ls: Linha[]): Linha {
+  const s = { ...ZERO };
+  for (const l of ls) for (const k of Object.keys(s) as (keyof Linha)[]) s[k] += l[k];
+  return s;
+}
+
+/** CPA máximo para um lucro de `lucro`% sobre a venda. */
+const cpaPara = (mcPedido: number, ticket: number, lucro: number) => mcPedido - (ticket * lucro) / 100;
+
+function fimDoMes(mes: string, hoje: string) {
+  if (mes === hoje.slice(0, 7)) return hoje;
+  const [a, m] = mes.split('-').map(Number);
+  const ult = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  return `${mes}-${String(ult).padStart(2, '0')}`;
+}
+
+export function calcularFinanceiro(d: DadosFinanceiro, mesParam?: string, premissas?: Premissas) {
+  const p = premissas ?? d.premissas;
+  const hoje = hojeSaoPaulo();
+  const mesHoje = hoje.slice(0, 7);
+  const { pedidos } = montarPedidos(d, p);
+
+  const mesesComDados = [...new Set(pedidos.map((o) => o.mes))].sort();
+  const mesesDisponiveis = [...new Set([...mesesComDados, mesHoje])].sort().reverse().slice(0, 24);
+  const mes = mesParam && /^\d{4}-\d{2}$/.test(mesParam) && mesParam <= mesHoje ? mesParam : mesHoje;
+  const mesAnterior = somarMeses(mes, -1);
+  const ehMesAtual = mes === mesHoje;
+  const fim = fimDoMes(mes, hoje);
+
+  const linhas = new Map<string, Linha[]>();
+  for (const o of pedidos) {
+    const arr = linhas.get(o.mes) ?? [];
+    arr.push(linhaDoPedido(o, p));
+    linhas.set(o.mes, arr);
+  }
+  const metaPorMes = new Map(d.meta.map((m) => [m.mes, m]));
+  const fixos = d.fixos.reduce((s, f) => s + f.valor, 0);
+
+  const resumo = (m: string) => {
+    const ls = linhas.get(m) ?? [];
+    const s = somar(ls);
+    const n = ls.length;
+    const meta = metaPorMes.get(m);
+    const gasto = meta?.gasto ?? 0;
+    const ticket = n ? s.receita / n : 0;
+    const mcPedido = n ? s.mc / n : 0;
+    return {
+      n,
+      s,
+      ticket,
+      mcPedido,
+      mcPct: s.receita ? (s.mc / s.receita) * 100 : 0,
+      gasto,
+      compras: meta?.compras ?? null,
+      valor: meta?.valor ?? null,
+      lucro: s.mc - fixos - gasto,
+      motoboyPct: n ? (ls.filter((l) => l.motoboy > 0).length / n) * 100 : 0,
+      freteGratisN: ls.filter((l) => l.freteGratis > 0).length,
+    };
+  };
+
+  const atual = resumo(mes);
+  const ant = resumo(mesAnterior);
+
+  // Empate e alvos
+  const empateCpa = atual.mcPedido;
+  const empateRoas = empateCpa > 0 ? atual.ticket / empateCpa : null;
+  const alvoDe = (lucro: number) => {
+    const cpa = cpaPara(atual.mcPedido, atual.ticket, lucro);
+    return { lucro, cpa, roas: cpa > 0 ? atual.ticket / cpa : null };
+  };
+  const niveis = [...new Set([10, 15, 20, p.lucroDesejado])].sort((a, b) => a - b);
+  const alvos = [
+    { nome: 'Empate (lucro zero)', lucro: 0, cpa: empateCpa, roas: empateRoas, seu: false },
+    ...niveis.map((l) => ({ nome: `Lucro de ${l.toLocaleString('pt-BR')}%`, ...alvoDe(l), seu: l === p.lucroDesejado })),
+  ];
+  const alvo = alvoDe(p.lucroDesejado);
+
+  const cpaMeta = atual.gasto && atual.compras ? atual.gasto / atual.compras : null;
+  const roasMeta = atual.gasto ? (atual.valor ?? 0) / atual.gasto : null;
+  const lucroCpa = cpaMeta != null && atual.ticket ? ((atual.mcPedido - cpaMeta) / atual.ticket) * 100 : null;
+
+  // Para onde vai cada venda (média por pedido)
+  const n = atual.n || 1;
+  const pctT = (v: number) => (atual.s.receita ? (v / atual.s.receita) * 100 : 0);
+  const custos = [
+    { nome: 'Custo das peças', valor: atual.s.custoPecas / n, pct: pctT(atual.s.custoPecas) },
+    { nome: `Taxa de pagamento (Pix ${fmtN(p.pix)}% · cartão ${fmtN(p.cartao)}%)`, valor: atual.s.taxaPag / n, pct: pctT(atual.s.taxaPag) },
+    { nome: `Loja Integrada (${fmtN(p.li)}%)`, valor: atual.s.taxaLi / n, pct: pctT(atual.s.taxaLi) },
+    { nome: 'Embalagem e brinde', valor: atual.s.embalagem / n, pct: pctT(atual.s.embalagem) },
+    {
+      nome: `Ajuda no motoboy (R$ ${fmtN(p.motoboy)} em ${Math.round(atual.motoboyPct)}% dos pedidos)`,
+      valor: atual.s.motoboy / n,
+      pct: pctT(atual.s.motoboy),
+    },
+    {
+      nome: `Frete grátis pago pela loja (${atual.freteGratisN} ${atual.freteGratisN === 1 ? 'pedido' : 'pedidos'})`,
+      valor: atual.s.freteGratis / n,
+      pct: pctT(atual.s.freteGratis),
+    },
+    ...(p.regime === 'simples'
+      ? [{ nome: `Simples Nacional (${fmtN(p.aliquotaSimples)}%)`, valor: atual.s.imposto / n, pct: pctT(atual.s.imposto) }]
+      : []),
+  ];
+
+  // Régua do CPA
+  const a20 = Math.max(cpaPara(atual.mcPedido, atual.ticket, 20), 0);
+  const a10 = Math.max(cpaPara(atual.mcPedido, atual.ticket, 10), 0);
+  const reguaMax = Math.max(empateCpa * 1.4, (cpaMeta ?? 0) * 1.15, 1);
+  const regua = {
+    max: reguaMax,
+    a20: (a20 / reguaMax) * 100,
+    a10: (a10 / reguaMax) * 100,
+    empate: (Math.max(empateCpa, 0) / reguaMax) * 100,
+    marca: cpaMeta != null ? Math.min((cpaMeta / reguaMax) * 100, 100) : null,
+  };
+
+  const custoTotal = fixos + atual.gasto;
+  const pedidosEmpate = atual.mcPedido > 0 ? Math.ceil(custoTotal / atual.mcPedido) : null;
+
+  // Série de 12 meses
+  const primeiraCompra = new Map<string, string>();
+  for (const o of [...pedidos].sort((a, b) => a.dia.localeCompare(b.dia))) {
+    if (!primeiraCompra.has(o.cliente)) primeiraCompra.set(o.cliente, o.dia);
+  }
+  const novasPorMes = new Map<string, number>();
+  for (const dia of primeiraCompra.values()) {
+    const m = dia.slice(0, 7);
+    novasPorMes.set(m, (novasPorMes.get(m) ?? 0) + 1);
+  }
+  const serie = Array.from({ length: 12 }, (_, i) => {
+    const m = somarMeses(mes, i - 11);
+    const meta = metaPorMes.get(m);
+    const gasto = meta?.gasto ?? 0;
+    const novas = novasPorMes.get(m) ?? 0;
+    return {
+      mes: m,
+      rotulo: rotuloMesCurto(m),
+      gasto,
+      roas: gasto ? (meta?.valor ?? 0) / gasto : null,
+      cac: gasto && novas ? gasto / novas : null,
+      novas,
+    };
+  });
+  const semAnuncio = serie.filter((s) => !s.gasto).map((s) => s.rotulo);
+
+  // Margem dos últimos 12 meses (base do LTV)
+  const doze = new Set(serie.map((s) => s.mes));
+  const soma12 = somar(pedidos.filter((o) => doze.has(o.mes)).map((o) => linhaDoPedido(o, p)));
+  const mcPct12 = soma12.receita ? (soma12.mc / soma12.receita) * 100 : 0;
+
+  // LTV e recompra (clientes com 1ª compra até o fim do mês escolhido)
+  const fimN = diaNum(fim);
+  const porCliente = new Map<string, Pedido[]>();
+  for (const o of pedidos) {
+    if (o.dia > fim) continue;
+    const arr = porCliente.get(o.cliente) ?? [];
+    arr.push(o);
+    porCliente.set(o.cliente, arr);
+  }
+  const ltv = [0, 90, 180, 365].map((janela) => {
+    let clientes = 0, gasto = 0, peds = 0, voltaram = 0;
+    for (const [c, ps] of porCliente) {
+      const ini = primeiraCompra.get(c)!;
+      const iniN = diaNum(ini);
+      if (iniN > fimN - janela) continue;
+      const dentro = ps.filter((o) => diaNum(o.dia) - iniN <= janela);
+      clientes += 1;
+      gasto += dentro.reduce((s, o) => s + o.receita, 0);
+      peds += dentro.length;
+      if (janela && dentro.length >= 2) voltaram += 1;
+    }
+    const g = clientes ? gasto / clientes : 0;
+    return {
+      janela: janela === 0 ? '1ª compra' : janela === 365 ? '1 ano' : `${janela} dias`,
+      clientes,
+      gasto: g,
+      pedidos: clientes ? peds / clientes : 0,
+      volta: janela && clientes ? (voltaram / clientes) * 100 : null,
+      cpa: (g * mcPct12) / 100,
+    };
+  });
+  const contagem = [0, 0, 0, 0];
+  for (const ps of porCliente.values()) contagem[Math.min(ps.length, 4) - 1] += 1;
+  const totalClientes = contagem.reduce((s, v) => s + v, 0);
+  const recompra = [
+    { nome: '1 compra', valor: contagem[0] },
+    { nome: '2 compras', valor: contagem[1] },
+    { nome: '3 compras', valor: contagem[2] },
+    { nome: '4 ou mais', valor: contagem[3] },
+  ];
+
+  // Limite do MEI (ano do mês escolhido, até o fim dele)
+  const ano = mes.slice(0, 4);
+  const faturamentoAno = pedidos
+    .filter((o) => o.dia.startsWith(ano) && o.dia <= fim)
+    .reduce((s, o) => s + o.receita, 0);
+
+  return {
+    hoje,
+    mes,
+    mesAnterior,
+    ehMesAtual,
+    mesesDisponiveis,
+    premissas: p,
+    fixosLista: d.fixos,
+    fixos,
+    atual,
+    ant,
+    empateCpa,
+    empateRoas,
+    alvo,
+    alvos,
+    cpaMeta,
+    roasMeta,
+    lucroCpa,
+    custos,
+    regua,
+    pedidosEmpate,
+    serie,
+    semAnuncio,
+    mcPct12,
+    ltv,
+    recompra,
+    totalClientes,
+    pctVoltam: totalClientes ? ((totalClientes - contagem[0]) / totalClientes) * 100 : 0,
+    mei: { ano, faturamento: faturamentoAno, limite: LIMITE_MEI },
+  };
+}
+
+export type Financeiro = ReturnType<typeof calcularFinanceiro>;
+
+function fmtN(v: number) {
+  return v.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+}
+
+// ---------------------------------------------------------------------------
+// Custos das peças
+// ---------------------------------------------------------------------------
+
+export type Situacao = 'corrigido' | 'sem-custo' | 'suspeita' | 'margem-baixa' | 'custo-mudou' | 'ok';
+
+export function calcularCustos(d: DadosFinanceiro, mesParam?: string) {
+  const p = d.premissas;
+  const hoje = hojeSaoPaulo();
+  const mesHoje = hoje.slice(0, 7);
+  const mes = mesParam && /^\d{4}-\d{2}$/.test(mesParam) && mesParam <= mesHoje ? mesParam : mesHoje;
+  const inicio = somarMeses(mes, -11);
+  const { itens, pedidos } = montarPedidos(d, p);
+  const janela = itens.filter((i) => {
+    const m = i.data.slice(0, 7);
+    return m >= inicio && m <= mes;
+  });
+
+  const grupos = new Map<
+    string,
+    { nome: string; ultima: string; pecas: number; receita: number; precos: number[]; custos: number[] }
+  >();
+  for (const it of janela) {
+    const k = chaveProduto(it.produto);
+    const g = grupos.get(k) ?? { nome: it.produto, ultima: '', pecas: 0, receita: 0, precos: [], custos: [] };
+    g.pecas += it.qtd;
+    g.receita += it.qtd * it.precoEfetivo;
+    if (it.preco > 0) g.precos.push(it.preco);
+    if (it.custo != null && it.custo > 0) g.custos.push(it.custo);
+    if (it.data > g.ultima) {
+      g.ultima = it.data;
+      g.nome = it.produto.trim();
+    }
+    grupos.set(k, g);
+  }
+
+  const totalReceita = [...grupos.values()].reduce((s, g) => s + g.receita, 0);
+  const linhas = [...grupos.entries()]
+    .map(([chave, g]) => {
+      const preco = mediana(g.precos);
+      const custoSistema = mediana(g.custos);
+      const semCusto = !g.custos.length;
+      const markup = custoSistema > 0 ? preco / custoSistema : null;
+      const minC = g.custos.length ? Math.min(...g.custos) : 0;
+      const maxC = g.custos.length ? Math.max(...g.custos) : 0;
+      const real = d.custosPeca[chave];
+      const base = semCusto ? preco / (p.divisorSemCusto || 2) : custoSistema * (1 + p.ajusteCusto / 100);
+      const usado = real ?? base;
+      const flags = {
+        semCusto,
+        suspeita: markup != null && markup >= p.markupSuspeito,
+        baixa: markup != null && markup < 1.5,
+        mudou: g.custos.length > 0 && maxC - minC > 0.009,
+      };
+      const situacao: Situacao =
+        real != null ? 'corrigido'
+          : flags.semCusto ? 'sem-custo'
+          : flags.suspeita ? 'suspeita'
+          : flags.baixa ? 'margem-baixa'
+          : flags.mudou ? 'custo-mudou'
+          : 'ok';
+      return {
+        chave,
+        nome: g.nome,
+        pecas: g.pecas,
+        receita: g.receita,
+        preco,
+        custoSistema,
+        minC,
+        maxC,
+        markup,
+        real: real ?? null,
+        base,
+        margem: preco ? ((preco - usado) / preco) * 100 : null,
+        situacao,
+        revisar: real == null && (flags.semCusto || flags.suspeita),
+        flags,
+        url: d.links[chave] ?? `https://www.usenano.com.br/buscar?q=${encodeURIComponent(g.nome)}`,
+        linkDireto: chave in d.links,
+      };
+    })
+    .sort((a, b) => b.receita - a.receita);
+
+  let acum = 0, n50 = 0, n80 = 0;
+  for (const l of linhas) {
+    acum += l.receita;
+    if (!n50 && acum >= totalReceita * 0.5) n50 = linhas.indexOf(l) + 1;
+    if (!n80 && acum >= totalReceita * 0.8) n80 = linhas.indexOf(l) + 1;
+  }
+  const revisar = linhas.filter((l) => l.revisar);
+  const receitaRevisar = revisar.reduce((s, l) => s + l.receita, 0);
+
+  const pedidos12 = pedidos.filter((o) => o.mes >= inicio && o.mes <= mes);
+  const rec12 = pedidos12.reduce((s, o) => s + o.receita, 0);
+  const cus12 = pedidos12.reduce((s, o) => s + o.custoPecas, 0);
+
+  // Efeito do ajuste geral no mês escolhido
+  const ajusteExemplo = p.ajusteCusto || 10;
+  const semAjuste = calcularFinanceiro(d, mes, { ...p, ajusteCusto: 0 });
+  const comAjuste = calcularFinanceiro(d, mes, { ...p, ajusteCusto: ajusteExemplo });
+  const margemBruta = (f: Financeiro) => (f.atual.s.receita ? ((f.atual.s.receita - f.atual.s.custoPecas) / f.atual.s.receita) * 100 : 0);
+
+  return {
+    mes,
+    inicio,
+    premissas: p,
+    linhas,
+    totalProdutos: linhas.length,
+    n50,
+    n80,
+    revisarN: revisar.length,
+    receitaRevisar,
+    pctRevisar: totalReceita ? (receitaRevisar / totalReceita) * 100 : 0,
+    margemBruta12: rec12 ? ((rec12 - cus12) / rec12) * 100 : 0,
+    contagens: {
+      todas: linhas.length,
+      revisar: revisar.length,
+      semCusto: linhas.filter((l) => l.flags.semCusto && l.real == null).length,
+      mudou: linhas.filter((l) => l.flags.mudou).length,
+      baixa: linhas.filter((l) => l.flags.baixa).length,
+      corrigidos: linhas.filter((l) => l.real != null).length,
+      suspeita: linhas.filter((l) => l.flags.suspeita && l.real == null).length,
+    },
+    efeitoAjuste: {
+      pct: ajusteExemplo,
+      aplicado: p.ajusteCusto !== 0,
+      margemSem: margemBruta(semAjuste),
+      margemCom: margemBruta(comAjuste),
+      empateSem: semAjuste.empateCpa,
+      empateCom: comAjuste.empateCpa,
+    },
+  };
+}
+
+export type Custos = ReturnType<typeof calcularCustos>;
