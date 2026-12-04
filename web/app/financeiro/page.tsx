@@ -250,7 +250,10 @@ async function Conteudo({ searchParams }: Props) {
         <div className="section-title-row">
           <div>
             <p className="eyebrow">Clientes que voltam</p>
-            <h2 id="t-ltv">Recompra e LTV</h2>
+            <div className="title-with-info">
+              <h2 id="t-ltv">Recompra e LTV</h2>
+              <InfoLtv f={f} />
+            </div>
           </div>
           <span className="caption">{inteiro(f.totalClientes)} clientes até o fim de {mesNome}</span>
         </div>
@@ -485,5 +488,35 @@ function PedidosEmpate({ f }: { f: Financeiro }) {
         <div><span>Sobra por pedido</span><b>{rs(f.atual.mcPedido)}</b></div>
       </div>
     </div>
+  );
+}
+
+const reais = (v: number) => `R$ ${Math.floor(v).toLocaleString('pt-BR')}`;
+
+/** Ícone "i" com a leitura da tabela de LTV ao passar o mouse (ou tocar). */
+function InfoLtv({ f }: { f: Financeiro }) {
+  const [primeira, d90, , ano] = f.ltv;
+  return (
+    <span className="info">
+      <button type="button" className="info-btn" aria-label="Como ler a tabela de LTV" aria-describedby="info-ltv">
+        i
+      </button>
+      <span role="tooltip" id="info-ltv" className="info-tip">
+        <b>Como ler</b>
+        <span>
+          Cada linha soma o que a cliente gastou desde a 1ª compra, dentro do prazo. Só entra quem já completou o
+          prazo, por isso o nº de clientes cai.
+        </span>
+        <span>
+          <b>CPA máximo</b> = gasto × {pct(f.mcPct12)}, o que sobra de cada venda depois de peça, taxas, Loja
+          Integrada, embalagem e frete (média de 12 meses). Empate = lucro zero, antes dos custos fixos.
+        </span>
+        <ul>
+          <li><b>Até {reais(primeira.cpa)}:</b> a 1ª compra já paga o anúncio. Use como teto.</li>
+          <li><b>Até {reais(d90.cpa)}:</b> recupera em ~3 meses, se o caixa aguentar.</li>
+          <li><b>Perto de {reais(ano.cpa)}:</b> só volta em 1 ano ({pct(ano.volta ?? 0, 0)} voltam). Evite.</li>
+        </ul>
+      </span>
+    </span>
   );
 }
