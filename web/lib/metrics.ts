@@ -1,4 +1,4 @@
-import type { SalesData } from './data';
+import type { MetaDia, SalesData } from './data';
 
 /** Mesmas situações que o dashboard Streamlit descartava. */
 export const SITUACOES_EXCLUIDAS = new Set(['Pedido Cancelado', 'Pagamento devolvido']);
@@ -82,7 +82,12 @@ function metaDoMes(metas: Record<string, number>, mes: string) {
   return { alvo: META_MENSAL, herdadaDe: null as string | null, definida: false };
 }
 
-export function calcularPainel(dados: SalesData, mesParam?: string, metas: Record<string, number> = {}) {
+export function calcularPainel(
+  dados: SalesData,
+  mesParam?: string,
+  metas: Record<string, number> = {},
+  metaDiaria: Record<string, MetaDia> = {},
+) {
   const hoje = hojeSaoPaulo();
   const mesHoje = hoje.slice(0, 7);
 
@@ -208,6 +213,30 @@ export function calcularPainel(dados: SalesData, mesParam?: string, metas: Recor
   const ultimoDia = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate();
   const diaAtual = mes === mesHoje ? hd : ultimoDia;
 
+  // Dia a dia do mês escolhido (até hoje, no mês em andamento)
+  const porDia = new Map<string, { faturamento: number; pedidos: number }>();
+  for (const p of pedidosMes) {
+    const d = porDia.get(p.data.slice(0, 10)) ?? { faturamento: 0, pedidos: 0 };
+    d.faturamento += p.valorVenda;
+    d.pedidos += 1;
+    porDia.set(p.data.slice(0, 10), d);
+  }
+  const diario = Array.from({ length: diaAtual }, (_, i) => {
+    const dd = String(i + 1).padStart(2, '0');
+    const data = `${mes}-${dd}`;
+    const v = porDia.get(data) ?? { faturamento: 0, pedidos: 0 };
+    const meta = metaDiaria[data];
+    const gasto = meta?.gasto ?? 0;
+    return {
+      data,
+      rotulo: `${dd}/${mes.slice(5, 7)}`,
+      ...v,
+      gasto,
+      compras: meta?.compras ?? 0,
+      roas: gasto > 0 ? v.faturamento / gasto : null,
+    };
+  });
+
   return {
     hoje,
     mes,
@@ -218,6 +247,7 @@ export function calcularPainel(dados: SalesData, mesParam?: string, metas: Recor
     mesesDisponiveis,
     kpis,
     serie,
+    diario,
     pagamentos,
     envios,
     topProdutos,

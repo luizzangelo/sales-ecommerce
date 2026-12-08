@@ -513,3 +513,23 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
 .info-tip b { color: var(--ink); font-weight: 700; }
 .info-tip ul { display: grid; gap: 4px; margin: 0; padding-left: 16px; }
 .info:hover .info-tip, .info:focus-within .info-tip { opacity: 1; visibility: visible; transform: none; }
+
+/* Vendas por dia */
+.daily-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 8px; flex-wrap: wrap; }
+.daily-desc { color: var(--muted); font-size: 0.8rem; margin: 0; }
+.daily-resumo { color: var(--ink); font-size: 0.84rem; font-weight: 700; margin: 6px 0 0; }
+.daily-metrica { display: grid; gap: 6px; }
+.daily-metrica > span { font-size: 0.66rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); font-weight: 800; }
+.daily-metrica .native-select select { height: 42px; min-width: 250px; }
+.daily-wrap { height: 340px; }
+.daily-card .recharts-label-list text.ponto-rotulo,
+.ponto-rotulo { font-size: 0.7rem; font-weight: 800; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.daily-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 0.78rem; }
+.daily-legend li { display: flex; align-items: center; gap: 7px; }
+.daily-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.daily-legend i.tracejado { width: 16px; height: 0; border-radius: 0; border-top: 2px dashed; }
+@media (max-width: 760px) {
+  .daily-metrica, .daily-metrica .native-select select { width: 100%; min-width: 0; }
+  .daily-wrap { height: 300px; }
+  .ponto-rotulo.opcional { display: none; }
+}

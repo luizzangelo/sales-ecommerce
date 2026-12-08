@@ -68,6 +68,15 @@ CREATE TABLE IF NOT EXISTS meta_ads_mensal (
     cliques           BIGINT,
     atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS meta_ads_diario (
+    dia               DATE PRIMARY KEY,
+    gasto             NUMERIC NOT NULL DEFAULT 0,
+    compras           INT,
+    valor_compras     NUMERIC,
+    atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Só o painel lê (conexão direta ao Postgres), sem acesso pela API pública
+ALTER TABLE meta_ads_diario ENABLE ROW LEVEL SECURITY;
 CREATE TABLE IF NOT EXISTS fin_config (
     id                INT PRIMARY KEY DEFAULT 1,
     dados             JSONB NOT NULL DEFAULT '{}'::jsonb,

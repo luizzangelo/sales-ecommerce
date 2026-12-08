@@ -1,12 +1,15 @@
 import { Suspense } from 'react';
 import { io } from 'next/cache';
 import { Masthead } from '@/components/Masthead';
-import { getMetas, getSalesData } from '@/lib/data';
+import { getMetaDiario, getMetas, getSalesData } from '@/lib/data';
+import { getFinanceiroData } from '@/lib/financeiro-data';
+import { calcularFinanceiro } from '@/lib/financeiro';
 import { calcularPainel, nomeMes, rotuloMesCurto, rotuloMesLongo, type Painel } from '@/lib/metrics';
 import { dataBR, inteiro, moeda, moedaCurta, pct } from '@/lib/format';
 import { MonthPicker, RefreshButton } from '@/components/Controls';
 import { Donut, MonthlyBars } from '@/components/Charts';
 import { MetaEditor } from '@/components/MetaEditor';
+import { VendasPorDia } from '@/components/VendasPorDia';
 import { coresEnvio, coresPagamento } from '@/lib/cores';
 
 type Props = { searchParams: Promise<{ [k: string]: string | string[] | undefined }> };
@@ -45,8 +48,8 @@ async function Conteudo({ searchParams }: Props) {
 
   let painel: Painel | null = null;
   try {
-    const [dados, metas] = await Promise.all([getSalesData(), getMetas()]);
-    painel = calcularPainel(dados, mesParam, metas);
+    const [dados, metas, metaDiaria] = await Promise.all([getSalesData(), getMetas(), getMetaDiario()]);
+    painel = calcularPainel(dados, mesParam, metas, metaDiaria);
   } catch (e) {
     console.error(e);
   }
@@ -62,6 +65,7 @@ async function Conteudo({ searchParams }: Props) {
 
   const p = painel;
   const mesNome = nomeMes(p.mes);
+  const empateRoas = await roasDeEmpate(p.mes);
   const opcoes = p.mesesDisponiveis.map((m, i) => ({
     valor: m,
     rotulo: i === 0 && m === p.hoje.slice(0, 7) ? `Este mês · ${rotuloMesLongo(m)}` : rotuloMesLongo(m),
@@ -98,6 +102,17 @@ async function Conteudo({ searchParams }: Props) {
           </span>
         </div>
         <Kpis painel={p} />
+      </section>
+
+      <section className="section" aria-labelledby="t-dia">
+        <div className="section-title-row">
+          <div>
+            <p className="eyebrow">Dia a dia de {mesNome}</p>
+            <h2 id="t-dia">Vendas × investimento em anúncios</h2>
+          </div>
+          <span className="caption">Investimento e compras vêm da conta de anúncios da Meta</span>
+        </div>
+        <VendasPorDia key={p.mes} dias={p.diario} empateRoas={empateRoas} />
       </section>
 
       <section className="section" aria-labelledby="t-12m">
@@ -194,6 +209,16 @@ async function Conteudo({ searchParams }: Props) {
       </section>
     </>
   );
+}
+
+/** ROAS mínimo para o anúncio se pagar no mês (mesma conta da aba Financeiro). */
+async function roasDeEmpate(mes: string) {
+  try {
+    return calcularFinanceiro(await getFinanceiroData(), mes).empateRoas;
+  } catch (e) {
+    console.error('[empate]', e);
+    return null;
+  }
 }
 
 function CardHeading({ cor, titulo, nota }: { cor: string; titulo: string; nota?: string }) {

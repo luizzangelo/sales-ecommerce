@@ -86,3 +86,21 @@ export async function getMetas(): Promise<Record<string, number>> {
     return {}; // tabela ainda não criada: usa a meta padrão
   }
 }
+
+export type MetaDia = { gasto: number; compras: number | null; valor: number | null };
+
+/** Investimento e compras da Meta por dia ('YYYY-MM-DD' → valores). */
+export async function getMetaDiario(): Promise<Record<string, MetaDia>> {
+  'use cache';
+  cacheLife('minutes');
+  cacheTag('vendas');
+  try {
+    const rows = await sql<({ dia: string } & MetaDia)[]>`
+      SELECT dia::text AS dia, gasto::float8 AS gasto, compras, valor_compras::float8 AS valor
+      FROM public.meta_ads_diario
+    `;
+    return Object.fromEntries(rows.map(({ dia, ...r }) => [dia, { ...r }]));
+  } catch {
+    return {}; // tabela ainda não criada: gráfico sai sem investimento
+  }
+}

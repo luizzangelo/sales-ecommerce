@@ -1,5 +1,6 @@
-"""Busca o investimento e as compras da conta de anúncios da Meta, mês a mês,
-e grava em meta_ads_mensal para a aba Financeiro & Marketing do painel.
+"""Busca o investimento e as compras da conta de anúncios da Meta, mês a mês
+(meta_ads_mensal, aba Financeiro & Marketing) e dia a dia (meta_ads_diario,
+gráfico "Vendas por dia" da aba Vendas).
 
 Precisa de META_ACCESS_TOKEN (token de usuário do sistema com ads_read).
 META_AD_ACCOUNT_ID é opcional (padrão: conta da Usenanô).
@@ -33,11 +34,11 @@ def _inicio_meses_atras(n):
     return date(total // 12, total % 12 + 1, 1)
 
 
-def buscar_meses(token, conta, desde, ate):
+def buscar_meses(token, conta, desde, ate, incremento='monthly'):
     url = f'https://graph.facebook.com/{VERSAO}/act_{conta}/insights'
     params = {
         'level': 'account',
-        'time_increment': 'monthly',
+        'time_increment': incremento,
         'time_range': json.dumps({'since': desde.isoformat(), 'until': ate.isoformat()}),
         'fields': 'spend,impressions,actions,action_values',
         'limit': 100,
@@ -54,6 +55,7 @@ def buscar_meses(token, conta, desde, ate):
             compras = _acao(d.get('actions'), TIPOS_COMPRA)
             linhas.append({
                 'mes': d['date_start'][:7],
+                'dia': d['date_start'],
                 'gasto': float(d.get('spend') or 0),
                 'compras': int(compras) if compras is not None else None,
                 'valor': _acao(d.get('action_values'), TIPOS_COMPRA),
@@ -85,6 +87,30 @@ def gravar(engine, linhas):
     return len(linhas)
 
 
+def gravar_dias(engine, linhas):
+    if not linhas:
+        return 0
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO meta_ads_diario (dia, gasto, compras, valor_compras, atualizado_em)
+                VALUES (CAST(:dia AS date), :gasto, :compras, :valor, now())
+                ON CONFLICT (dia) DO UPDATE
+                   SET gasto = EXCLUDED.gasto, compras = EXCLUDED.compras,
+                       valor_compras = EXCLUDED.valor_compras, atualizado_em = now()
+                """
+            ),
+            linhas,
+        )
+    return len(linhas)
+
+
+def _tabela_diaria_vazia(engine):
+    with engine.connect() as conn:
+        return conn.execute(text('SELECT NOT EXISTS (SELECT 1 FROM meta_ads_diario)')).scalar()
+
+
 def sincronizar_meta(engine, completo=False):
     token = (os.getenv('META_ACCESS_TOKEN') or '').strip()
     if not token:
@@ -96,4 +122,10 @@ def sincronizar_meta(engine, completo=False):
     linhas = buscar_meses(token, conta, desde, date.today())
     n = gravar(engine, linhas)
     print(f'✅ Meta Ads: {n} meses atualizados')
+
+    # Dia a dia: relê do início do mês passado (a Meta ainda ajusta as compras
+    # atribuídas por alguns dias); na primeira vez, busca todo o histórico
+    desde_dia = _inicio_meses_atras(36 if completo or _tabela_diaria_vazia(engine) else 1)
+    dias = buscar_meses(token, conta, desde_dia, date.today(), incremento='1')
+    print(f'✅ Meta Ads: {gravar_dias(engine, dias)} dias atualizados')
     return n
