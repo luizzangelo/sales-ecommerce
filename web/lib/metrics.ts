@@ -1,14 +1,11 @@
 import type { MetaDia, SalesData } from './data';
 import {
-  TIPOS,
   deslocarData,
+  equivalentesDe,
   lerPeriodo,
-  listarPeriodos,
+  opcoesDoSeletor,
   periodoAnterior,
-  periodoQueContem,
-  rotuloOpcao,
   tamanhoEmMeses,
-  type TipoPeriodo,
 } from './periodo';
 
 /** Mesmas situações que o dashboard Streamlit descartava. */
@@ -150,15 +147,7 @@ export function calcularPainel(
 
   const mesesComDados = [...new Set(listaPedidos.map((p) => p.mes))].sort();
   const primeiroMes = mesesComDados[0] ?? mesHoje;
-  const opcoes = Object.fromEntries(
-    TIPOS.map((t) => [
-      t.valor,
-      listarPeriodos(t.valor, primeiroMes, mesHoje).map((x) => ({
-        valor: x.chave,
-        rotulo: rotuloOpcao(x, x.meses.includes(mesHoje)),
-      })),
-    ]),
-  ) as Record<TipoPeriodo, { valor: string; rotulo: string }[]>;
+  const opcoes = opcoesDoSeletor(primeiroMes, mesHoje);
 
   const periodo = lerPeriodo(periodoParam, mesHoje);
   const ehAtual = periodo.meses.includes(mesHoje);
@@ -171,10 +160,7 @@ export function calcularPainel(
   const n = tamanhoEmMeses(periodo);
   const corteAnterior = ehAtual ? deslocarData(hoje, -n) : anterior.fim;
 
-  // Período equivalente nos outros tipos (para trocar o tipo no seletor)
-  const equivalentes = Object.fromEntries(
-    TIPOS.map((t) => [t.valor, t.valor === periodo.tipo ? periodo.chave : periodoQueContem(t.valor, ultimoMes).chave]),
-  ) as Record<TipoPeriodo, string>;
+  const equivalentes = equivalentesDe(periodo, ultimoMes);
 
   const dentro = (data: string, ini: string, fim: string) => {
     const d = data.slice(0, 10);

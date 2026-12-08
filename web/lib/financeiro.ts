@@ -1,6 +1,7 @@
 import type { DadosFinanceiro, ItemFin, Premissas } from './financeiro-data';
 import { SITUACOES_EXCLUIDAS, hojeSaoPaulo, rotuloMesCurto, somarMeses } from './metrics';
 import { chaveProduto } from './numero';
+import { equivalentesDe, lerPeriodo, opcoesDoSeletor, periodoAnterior } from './periodo';
 
 export const LIMITE_MEI = 81000;
 
@@ -107,17 +108,25 @@ function fimDoMes(mes: string, hoje: string) {
   return `${mes}-${String(ult).padStart(2, '0')}`;
 }
 
-export function calcularFinanceiro(d: DadosFinanceiro, mesParam?: string, premissas?: Premissas) {
+/**
+ * Financeiro de um período: mês (2026-11), trimestre (2026-T4), semestre (2026-S2)
+ * ou ano (2026). Custos fixos contam uma vez por mês do período.
+ */
+export function calcularFinanceiro(d: DadosFinanceiro, periodoParam?: string, premissas?: Premissas) {
   const p = premissas ?? d.premissas;
   const hoje = hojeSaoPaulo();
   const mesHoje = hoje.slice(0, 7);
   const { pedidos } = montarPedidos(d, p);
 
   const mesesComDados = [...new Set(pedidos.map((o) => o.mes))].sort();
-  const mesesDisponiveis = [...new Set([...mesesComDados, mesHoje])].sort().reverse();
-  const mes = mesParam && /^\d{4}-\d{2}$/.test(mesParam) && mesParam <= mesHoje ? mesParam : mesHoje;
-  const mesAnterior = somarMeses(mes, -1);
-  const ehMesAtual = mes === mesHoje;
+  const opcoes = opcoesDoSeletor(mesesComDados[0] ?? mesHoje, mesHoje);
+  const periodo = lerPeriodo(periodoParam, mesHoje);
+  const ehAtual = periodo.meses.includes(mesHoje);
+  // Último mês com dias já vividos (no período em andamento, o mês atual)
+  const mes = ehAtual ? mesHoje : periodo.meses.at(-1)!;
+  const mesesAtuais = periodo.meses.filter((m) => m <= mes);
+  const anterior = periodoAnterior(periodo);
+  const equivalentes = equivalentesDe(periodo, mes);
   const fim = fimDoMes(mes, hoje);
 
   const linhas = new Map<string, Linha[]>();
@@ -129,11 +138,15 @@ export function calcularFinanceiro(d: DadosFinanceiro, mesParam?: string, premis
   const metaPorMes = new Map(d.meta.map((m) => [m.mes, m]));
   const fixos = d.fixos.reduce((s, f) => s + f.valor, 0);
 
-  const resumo = (m: string) => {
-    const ls = linhas.get(m) ?? [];
+  const resumo = (meses: string[]) => {
+    const ls = meses.flatMap((m) => linhas.get(m) ?? []);
     const s = somar(ls);
     const n = ls.length;
-    const meta = metaPorMes.get(m);
+    const metas = meses.map((m) => metaPorMes.get(m)).filter((x) => x != null);
+    const somaOuNulo = (vs: (number | null)[]) => (vs.some((v) => v != null) ? vs.reduce<number>((t, v) => t + (v ?? 0), 0) : null);
+    const meta = metas.length
+      ? { gasto: metas.reduce((t, x) => t + x.gasto, 0), compras: somaOuNulo(metas.map((x) => x.compras)), valor: somaOuNulo(metas.map((x) => x.valor)) }
+      : null;
     const gasto = meta?.gasto ?? 0;
     const ticket = n ? s.receita / n : 0;
     const mcPedido = n ? s.mc / n : 0;
@@ -146,14 +159,15 @@ export function calcularFinanceiro(d: DadosFinanceiro, mesParam?: string, premis
       gasto,
       compras: meta?.compras ?? null,
       valor: meta?.valor ?? null,
-      lucro: s.mc - fixos - gasto,
+      meses: meses.length,
+      lucro: s.mc - fixos * meses.length - gasto,
       motoboyPct: n ? (ls.filter((l) => l.motoboy > 0).length / n) * 100 : 0,
       freteGratisN: ls.filter((l) => l.freteGratis > 0).length,
     };
   };
 
-  const atual = resumo(mes);
-  const ant = resumo(mesAnterior);
+  const atual = resumo(mesesAtuais);
+  const ant = resumo(anterior.meses);
 
   // Empate e alvos
   const empateCpa = atual.mcPedido;
@@ -208,7 +222,8 @@ export function calcularFinanceiro(d: DadosFinanceiro, mesParam?: string, premis
     marca: cpaMeta != null ? Math.min((cpaMeta / reguaMax) * 100, 100) : null,
   };
 
-  const custoTotal = fixos + atual.gasto;
+  const fixosPeriodo = fixos * mesesAtuais.length;
+  const custoTotal = fixosPeriodo + atual.gasto;
   const pedidosEmpate = atual.mcPedido > 0 ? Math.ceil(custoTotal / atual.mcPedido) : null;
 
   // Série de 12 meses
@@ -291,13 +306,17 @@ export function calcularFinanceiro(d: DadosFinanceiro, mesParam?: string, premis
 
   return {
     hoje,
+    periodo,
+    anterior,
+    ehAtual,
+    /** Último mês do período com dias já vividos */
     mes,
-    mesAnterior,
-    ehMesAtual,
-    mesesDisponiveis,
+    opcoes,
+    equivalentes,
     premissas: p,
     fixosLista: d.fixos,
     fixos,
+    fixosPeriodo,
     atual,
     ant,
     empateCpa,

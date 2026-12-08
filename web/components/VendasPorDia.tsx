@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import {
   Area,
+  Bar,
   CartesianGrid,
   ComposedChart,
   LabelList,
@@ -75,26 +76,29 @@ type Serie = {
   fmt: (v: number) => string;
   fmtTooltip: (v: number) => string;
   eixo: 'esq' | 'dir';
-  area: boolean;
+  tipo: 'area' | 'linha' | 'coluna';
 };
 
 const SERIES: Record<Visao, Serie[]> = {
+  // Colunas = investimento (eixo da esquerda) · linha = faturamento (eixo da direita)
   fi: [
-    { chave: 'faturamento', nome: 'Faturamento', cor: COR.faturamento, fmt: curto, fmtTooltip: brl.format, eixo: 'esq', area: true },
-    { chave: 'gasto', nome: 'Investimento em anúncios', cor: COR.gasto, fmt: curto, fmtTooltip: brl.format, eixo: 'dir', area: false },
+    { chave: 'gasto', nome: 'Investimento em anúncios', cor: COR.gasto, fmt: curto, fmtTooltip: brl.format, eixo: 'esq', tipo: 'coluna' },
+    { chave: 'faturamento', nome: 'Faturamento', cor: COR.faturamento, fmt: curto, fmtTooltip: brl.format, eixo: 'dir', tipo: 'linha' },
   ],
   pc: [
-    { chave: 'pedidos', nome: 'Pedidos na loja', cor: COR.pedidos, fmt: int.format, fmtTooltip: int.format, eixo: 'esq', area: true },
-    { chave: 'compras', nome: 'Compras atribuídas à Meta', cor: COR.compras, fmt: int.format, fmtTooltip: int.format, eixo: 'esq', area: false },
+    { chave: 'pedidos', nome: 'Pedidos na loja', cor: COR.pedidos, fmt: int.format, fmtTooltip: int.format, eixo: 'esq', tipo: 'area' },
+    { chave: 'compras', nome: 'Compras atribuídas à Meta', cor: COR.compras, fmt: int.format, fmtTooltip: int.format, eixo: 'esq', tipo: 'linha' },
   ],
   roas: [
-    { chave: 'roas', nome: 'ROAS do dia', cor: COR.roas, fmt: vezes, fmtTooltip: vezes, eixo: 'esq', area: true },
+    { chave: 'roas', nome: 'ROAS do dia', cor: COR.roas, fmt: vezes, fmtTooltip: vezes, eixo: 'esq', tipo: 'area' },
   ],
 };
 
 type RotuloProps = {
   x?: number | string;
   y?: number | string;
+  width?: number | string;
+  height?: number | string;
   value?: unknown;
   index?: number;
 };
@@ -122,7 +126,8 @@ export function VendasPorDia({
   // Domínio de cada eixo; em Pedidos × Compras os dois dividem o mesmo eixo
   const maxDe = (s: Serie) => Math.max(0, ...dias.map((d) => Number(d[s.chave] ?? 0)));
   const dominio = { esq: 1, dir: 1 };
-  for (const s of series) dominio[s.eixo] = Math.max(dominio[s.eixo], maxDe(s));
+  // Colunas ocupam até ~2/3 da altura, deixando a linha por cima delas
+  for (const s of series) dominio[s.eixo] = Math.max(dominio[s.eixo], maxDe(s) * (s.tipo === 'coluna' ? 1.45 : 1));
   if (visao === 'roas' && empateRoas) dominio.esq = Math.max(dominio.esq, empateRoas);
   dominio.esq = teto(dominio.esq);
   dominio.dir = teto(dominio.dir);
@@ -131,7 +136,7 @@ export function VendasPorDia({
   const altura = (s: Serie, i: number) => Number(dias[i][s.chave] ?? 0) / dominio[s.eixo];
   const acima = (s: Serie, i: number) => {
     const outra = series.find((o) => o !== s);
-    if (!outra) return true;
+    if (!outra || outra.tipo === 'coluna') return true;
     const a = altura(s, i);
     const b = altura(outra, i);
     return a > b || (a === b && s === series[0]);
@@ -160,6 +165,25 @@ export function VendasPorDia({
     );
   };
 
+  // Coluna: valor dentro, no pé da coluna (longe da linha); se ela for baixa demais, logo acima
+  const rotuloColuna = (s: Serie, { x, y, width, height, value, index = 0 }: RotuloProps) => {
+    if (value == null || !visivel(s, index)) return null;
+    const v = Number(value);
+    if (!v) return null;
+    const dentro = Number(height) >= 22;
+    return (
+      <text
+        x={Number(x) + Number(width) / 2}
+        y={dentro ? Number(y) + Number(height) - 8 : Number(y) - 6}
+        textAnchor="middle"
+        className={`${essencial(s, index) ? 'ponto-rotulo' : 'ponto-rotulo opcional'}${dentro ? ' na-coluna' : ''}`}
+        style={{ fill: dentro ? '#4a2f00' : s.cor }}
+      >
+        {s.fmt(v)}
+      </text>
+    );
+  };
+
   const soma = (k: 'faturamento' | 'pedidos' | 'gasto' | 'compras') => dias.reduce((t, d) => t + d[k], 0);
   const fat = soma('faturamento');
   const gasto = soma('gasto');
@@ -173,7 +197,7 @@ export function VendasPorDia({
           : 'Sem investimento em anúncios neste período';
   const descricao =
     visao === 'fi'
-      ? 'Faturamento na escala da esquerda e investimento na da direita.'
+      ? 'Colunas = investimento (escala da esquerda) · linha = faturamento (escala da direita).'
       : visao === 'pc'
         ? 'Pedidos reais da loja e compras que a Meta atribui aos anúncios.'
         : `Faturamento ${t.do} ÷ investimento ${t.do}. Abaixo da linha de empate, o anúncio não se pagou.`;
@@ -228,7 +252,7 @@ export function VendasPorDia({
               width={58}
               tickLine={false}
               axisLine={false}
-              tick={{ fill: visao === 'fi' ? COR.faturamento : undefined }}
+              tick={{ fill: visao === 'fi' ? COR.gasto : undefined }}
               tickFormatter={(v: number) => (visao === 'roas' ? `${eixo.format(v)}x` : visao === 'fi' ? curtoEixo(v) : eixo.format(v))}
             />
             <YAxis
@@ -240,11 +264,11 @@ export function VendasPorDia({
               hide={visao !== 'fi'}
               tickLine={false}
               axisLine={false}
-              tick={{ fill: COR.gasto }}
+              tick={{ fill: COR.faturamento }}
               tickFormatter={(v: number) => curtoEixo(v)}
             />
             <Tooltip
-              cursor={{ stroke: 'var(--line-strong)', strokeDasharray: '4 4' }}
+              cursor={visao === 'fi' ? { fill: 'var(--surface-3)', opacity: 0.6 } : { stroke: 'var(--line-strong)', strokeDasharray: '4 4' }}
               content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
                 const d = payload[0].payload as Dia;
@@ -272,7 +296,20 @@ export function VendasPorDia({
               />
             )}
             {series.map((s) =>
-              s.area ? (
+              s.tipo === 'coluna' ? (
+                <Bar
+                  key={`${visao}-${s.chave}`}
+                  yAxisId={s.eixo}
+                  dataKey={s.chave}
+                  name={s.nome}
+                  fill={s.cor}
+                  fillOpacity={0.9}
+                  radius={[5, 5, 1, 1]}
+                  maxBarSize={44}
+                >
+                  <LabelList dataKey={s.chave} content={(props) => rotuloColuna(s, props as RotuloProps)} />
+                </Bar>
+              ) : s.tipo === 'area' ? (
                 <Area
                   key={`${visao}-${s.chave}`}
                   yAxisId={s.eixo}
@@ -311,7 +348,7 @@ export function VendasPorDia({
       <ul className="daily-legend">
         {series.map((s) => (
           <li key={s.chave}>
-            <i style={{ background: s.cor }} />
+            <i className={s.tipo === 'linha' ? 'traco' : undefined} style={{ background: s.cor }} />
             {s.nome}
           </li>
         ))}

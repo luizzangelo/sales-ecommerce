@@ -143,14 +143,17 @@ main { padding: 0 0 56px; }
 /* KPIs */
 .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .kpi-card {
-  position: relative; min-height: 148px; padding: 20px; overflow: hidden;
+  position: relative; min-height: 148px; padding: 20px;
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
   box-shadow: var(--card-shadow);
 }
+/* Círculo do canto desenhado no fundo: o card fica sem overflow para a explicação do "i" abrir por cima. */
 .kpi-card::after {
-  content: ''; position: absolute; right: -24px; bottom: -30px; width: 86px; height: 86px;
-  border-radius: 50%; background: var(--tint); opacity: 0.14;
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(circle 43px at calc(100% - 19px) calc(100% - 13px), var(--tint) 98%, transparent 100%);
+  opacity: 0.14;
 }
+.kpi-label .info { margin-left: auto; }
 .kpi-label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.78rem; font-weight: 720; }
 .metric-dot { width: 8px; height: 8px; display: inline-block; border-radius: 3px; background: var(--tint); }
 .kpi-value { margin-top: 14px; font-size: clamp(1.45rem, 2.2vw, 2rem); font-weight: 780; letter-spacing: -0.045em; white-space: nowrap; line-height: 1.1; }
@@ -512,6 +515,7 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
 }
 .info-tip b { color: var(--ink); font-weight: 700; }
 .info-tip ul { display: grid; gap: 4px; margin: 0; padding-left: 16px; }
+.info-end .info-tip { left: auto; right: -12px; width: 340px; }
 .info:hover .info-tip, .info:focus-within .info-tip { opacity: 1; visibility: visible; transform: none; }
 
 /* Vendas por dia */
@@ -524,6 +528,8 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
 .daily-wrap { height: 340px; }
 .daily-card .recharts-label-list text.ponto-rotulo,
 .ponto-rotulo { font-size: 0.7rem; font-weight: 800; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.daily-card .recharts-label-list text.ponto-rotulo.na-coluna, .ponto-rotulo.na-coluna { stroke: none; }
+.daily-legend i.traco { width: 16px; height: 3px; border-radius: 2px; }
 .daily-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 0.78rem; }
 .daily-legend li { display: flex; align-items: center; gap: 7px; }
 .daily-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }

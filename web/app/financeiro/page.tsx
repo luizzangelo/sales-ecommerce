@@ -1,15 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Suspense } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { io } from 'next/cache';
 import { Masthead } from '@/components/Masthead';
-import { MonthPicker, RefreshButton } from '@/components/Controls';
+import { PeriodPicker, RefreshButton } from '@/components/Controls';
 import { Donut, MonthlyBars } from '@/components/Charts';
 import { CustosFixosEditor, PremissasEditor, type Campo } from '@/components/FinanceiroEditores';
 import { getFinanceiroData } from '@/lib/financeiro-data';
 import { calcularFinanceiro, type Financeiro } from '@/lib/financeiro';
 import { dataBR, inteiro, moeda, pct } from '@/lib/format';
-import { nomeMes, rotuloMesLongo } from '@/lib/metrics';
+import { aPeriodo, dePeriodo, nomeCurto } from '@/lib/periodo';
 import { numeroBR } from '@/lib/numero';
 
 export const metadata: Metadata = { title: 'Financeiro & Marketing · Usenanô' };
@@ -67,11 +67,9 @@ async function Conteudo({ searchParams }: Props) {
     );
   }
 
-  const mesNome = nomeMes(f.mes);
-  const opcoes = f.mesesDisponiveis.map((m, i) => ({
-    valor: m,
-    rotulo: i === 0 && m === f.hoje.slice(0, 7) ? `Este mês · ${rotuloMesLongo(m)}` : rotuloMesLongo(m),
-  }));
+  const per = f.periodo;
+  const ehMes = per.tipo === 'mes';
+  const oPeriodo = ehMes ? 'o mês' : 'o período';
   const temVendas = f.atual.n > 0;
   const qs = f.mes === f.hoje.slice(0, 7) ? '' : `?mes=${f.mes}`;
 
@@ -79,17 +77,19 @@ async function Conteudo({ searchParams }: Props) {
     <>
       <section className="page-hero">
         <div>
-          <p className="eyebrow">{f.ehMesAtual ? `Até ${dataBR(f.hoje)} · mês em andamento` : 'Mês fechado'}</p>
+          <p className="eyebrow">
+            {f.ehAtual ? `Até ${dataBR(f.hoje)} · ${ehMes ? 'mês' : 'período'} em andamento` : ehMes ? 'Mês fechado' : 'Período fechado'}
+          </p>
           <h2>
-            Financeiro de <span>{mesNome}</span>
+            Financeiro {dePeriodo(per).split(' ')[0]} <span>{nomeCurto(per)}</span>
           </h2>
           <p className="lead">
-            Quanto sobra de cada venda, até quanto dá para pagar por venda no anúncio e se o mês deu lucro, juntando a
+            Quanto sobra de cada venda, até quanto dá para pagar por venda no anúncio e se {oPeriodo} deu lucro, juntando a
             Loja Integrada e a conta de anúncios da Meta.
           </p>
         </div>
         <div className="hero-actions">
-          <MonthPicker opcoes={opcoes} atual={f.mes} />
+          <PeriodPicker tipo={per.tipo} atual={per.chave} opcoes={f.opcoes} equivalentes={f.equivalentes} />
           <RefreshButton />
         </div>
       </section>
@@ -99,10 +99,10 @@ async function Conteudo({ searchParams }: Props) {
       <section className="section" aria-labelledby="t-resumo">
         <div className="section-title-row">
           <div>
-            <p className="eyebrow">Resumo do mês</p>
+            <p className="eyebrow">Resumo {ehMes ? 'do mês' : 'do período'}</p>
             <h2 id="t-resumo">Anúncio e resultado</h2>
           </div>
-          <span className="caption">Comparado a {nomeMes(f.mesAnterior)} · CPA e ROAS como a Meta informa</span>
+          <span className="caption">Comparado {aPeriodo(f.anterior)} · CPA e ROAS como a Meta informa</span>
         </div>
         <Kpis f={f} />
       </section>
@@ -115,7 +115,7 @@ async function Conteudo({ searchParams }: Props) {
               <h2 id="t-empate">Empate e alvo</h2>
             </div>
             <span className="caption">
-              Base: ticket e custos de {mesNome} ({inteiro(f.atual.n)} {f.atual.n === 1 ? 'pedido' : 'pedidos'})
+              Base: ticket e custos {dePeriodo(per)} ({inteiro(f.atual.n)} {f.atual.n === 1 ? 'pedido' : 'pedidos'})
             </span>
           </div>
           <div className="chart-grid">
@@ -175,7 +175,7 @@ async function Conteudo({ searchParams }: Props) {
             </article>
 
             <article className="card span-3-md">
-              <CardHeading cor="var(--violet)" titulo="Pedidos para empatar no mês" nota="custo fixo + anúncio" />
+              <CardHeading cor="var(--violet)" titulo={`Pedidos para empatar ${ehMes ? 'no mês' : 'no período'}`} nota="custo fixo + anúncio" />
               <PedidosEmpate f={f} />
             </article>
           </div>
@@ -183,8 +183,8 @@ async function Conteudo({ searchParams }: Props) {
       ) : (
         <section className="section">
           <div className="state-card">
-            <h2>Nenhuma venda em {mesNome}</h2>
-            <p>Sem pedidos não há como calcular a sobra por venda. Escolha outro mês.</p>
+            <h2>Nenhuma venda {dePeriodo(per).replace(/^de /, 'em ').replace(/^do /, 'no ')}</h2>
+            <p>Sem pedidos não há como calcular a sobra por venda. Escolha outro período.</p>
           </div>
         </section>
       )}
@@ -214,7 +214,7 @@ async function Conteudo({ searchParams }: Props) {
                 dados={f.serie.map((s) => ({
                   rotulo: s.rotulo,
                   valor: s.roas ?? 0,
-                  destaque: s.mes === f.mes,
+                  destaque: per.meses.includes(s.mes),
                   cor: s.roas == null ? '#9aa3b5' : f.empateRoas && s.roas < f.empateRoas ? '#db6c66' : f.alvo.roas && s.roas < f.alvo.roas ? '#d69027' : '#22a77c',
                 }))}
                 linhas={[
@@ -234,13 +234,13 @@ async function Conteudo({ searchParams }: Props) {
           <article className="card">
             <CardHeading cor="var(--blue)" titulo="Investimento por mês" nota={`Total no período: ${rs(f.serie.reduce((s, x) => s + x.gasto, 0))}`} />
             <div className="chart-wrap short">
-              <MonthlyBars id="inv" cor="#5f7bea" formato="moeda" dados={f.serie.map((s) => ({ rotulo: s.rotulo, valor: s.gasto, destaque: s.mes === f.mes }))} />
+              <MonthlyBars id="inv" cor="#5f7bea" formato="moeda" dados={f.serie.map((s) => ({ rotulo: s.rotulo, valor: s.gasto, destaque: per.meses.includes(s.mes) }))} />
             </div>
           </article>
           <article className="card">
             <CardHeading cor="var(--violet)" titulo="Custo por cliente nova" nota="anúncio ÷ clientes que compraram pela 1ª vez (inclui orgânico)" />
             <div className="chart-wrap short">
-              <MonthlyBars id="cac" cor="#8b68df" formato="moeda" dados={f.serie.map((s) => ({ rotulo: s.rotulo, valor: s.cac ?? 0, destaque: s.mes === f.mes }))} />
+              <MonthlyBars id="cac" cor="#8b68df" formato="moeda" dados={f.serie.map((s) => ({ rotulo: s.rotulo, valor: s.cac ?? 0, destaque: per.meses.includes(s.mes) }))} />
             </div>
           </article>
         </div>
@@ -255,7 +255,7 @@ async function Conteudo({ searchParams }: Props) {
               <InfoLtv f={f} />
             </div>
           </div>
-          <span className="caption">{inteiro(f.totalClientes)} clientes até o fim de {mesNome}</span>
+          <span className="caption">{inteiro(f.totalClientes)} clientes até o fim {dePeriodo(per)}</span>
         </div>
         <div className="chart-grid">
           <article className="card span-2">
@@ -366,8 +366,10 @@ type Chip = 'up' | 'down' | 'flat' | 'warn';
 function Kpis({ f }: { f: Financeiro }) {
   const a = f.atual;
   const deltaGasto = f.ant.gasto ? ((a.gasto - f.ant.gasto) / f.ant.gasto) * 100 : null;
-  const cards: { titulo: string; cor: string; valor: string; chip: string; tipo: Chip; nota: string }[] = [
+  const vendasMeta = a.compras ?? 0;
+  const cards: { id: string; titulo: string; cor: string; valor: string; chip: string; tipo: Chip; nota: string; info?: ReactNode }[] = [
     {
+      id: 'gasto',
       titulo: 'Investimento na Meta',
       cor: 'var(--blue)',
       valor: rs(a.gasto),
@@ -376,6 +378,7 @@ function Kpis({ f }: { f: Financeiro }) {
       nota: `antes: ${rs(f.ant.gasto)}`,
     },
     {
+      id: 'cpa',
       titulo: 'Custo por venda (CPA)',
       cor: 'var(--violet)',
       valor: f.cpaMeta == null ? '—' : rs(f.cpaMeta),
@@ -385,8 +388,26 @@ function Kpis({ f }: { f: Financeiro }) {
           : `Lucro ~${numeroBR(f.lucroCpa!, 0)}%`,
       tipo: f.cpaMeta == null ? (a.gasto ? 'down' : 'flat') : f.lucroCpa! < 0 ? 'down' : f.lucroCpa! >= f.premissas.lucroDesejado ? 'up' : 'warn',
       nota: `empate: ${f.empateCpa > 0 ? rs(f.empateCpa) : '—'}`,
+      info: (
+        <>
+          <b>Responde: quanto custou, em anúncio, cada venda que veio da Meta?</b>
+          <span>
+            Investimento ÷ vendas que o pixel da Meta registrou ({inteiro(vendasMeta)} {vendasMeta === 1 ? 'venda' : 'vendas'} no mês).
+          </span>
+          <ul>
+            <li>
+              <b>Lucro:</b> numa venda vinda do anúncio, o que sobra depois da peça, das taxas, da embalagem, do frete e do
+              anúncio, em % do valor da venda. Ainda faltam os custos fixos.
+            </li>
+            <li>
+              <b>Empate:</b> o máximo que dá para pagar por venda sem perder dinheiro. Acima dele, o anúncio dá prejuízo.
+            </li>
+          </ul>
+        </>
+      ),
     },
     {
+      id: 'roas',
       titulo: 'ROAS',
       cor: 'var(--mint)',
       valor: dec(f.roasMeta),
@@ -403,12 +424,28 @@ function Kpis({ f }: { f: Financeiro }) {
       nota: `empate: ${dec(f.empateRoas)} · alvo: ${dec(f.alvo.roas)}`,
     },
     {
-      titulo: f.ehMesAtual ? 'Lucro estimado até agora' : 'Lucro estimado do mês',
+      id: 'lucro',
+      titulo: f.ehAtual ? 'Lucro estimado até agora' : f.periodo.tipo === 'mes' ? 'Lucro estimado do mês' : 'Lucro estimado do período',
       cor: 'var(--amber)',
       valor: rs(a.lucro),
       chip: a.s.receita ? `${pct((a.lucro / a.s.receita) * 100)} da receita` : '—',
       tipo: a.lucro >= 0 ? 'up' : 'down',
       nota: `antes: ${rs(f.ant.lucro)}`,
+      info: (
+        <>
+          <b>Responde: quanto sobrou no mês depois de pagar tudo?</b>
+          <span>
+            Margem de todos os pedidos − anúncio − custos fixos{f.ehAtual ? ` ${f.periodo.tipo === 'mes' ? 'do mês inteiro' : 'de cada mês até agora'}` : ''}.
+          </span>
+          <ul>
+            <li><b>% da receita:</b> de cada R$ 100 vendidos, quanto ficou.</li>
+            <li><b>Antes:</b> o lucro do mês anterior.</li>
+          </ul>
+          <span>
+            Conta todas as vendas, não só as do anúncio, por isso costuma ser maior que o lucro do CPA.
+          </span>
+        </>
+      ),
     },
   ];
   return (
@@ -418,6 +455,11 @@ function Kpis({ f }: { f: Financeiro }) {
           <div className="kpi-label">
             <span className="metric-dot" />
             {k.titulo}
+            {k.info && (
+              <Info id={`info-${k.id}`} rotulo={`O que é ${k.titulo}`} lado="fim">
+                {k.info}
+              </Info>
+            )}
           </div>
           <div className="kpi-value">{k.valor}</div>
           <div className={`kpi-delta ${k.tipo}`}>
@@ -435,7 +477,7 @@ function Regua({ f }: { f: Financeiro }) {
   return (
     <div className="ruler">
       <div className="ruler-top">
-        <span>Onde ficou o CPA de {nomeMes(f.mes)}</span>
+        <span>Onde ficou o CPA {dePeriodo(f.periodo)}</span>
         <b>{f.cpaMeta == null ? 'sem compras na Meta' : rs(f.cpaMeta)}</b>
       </div>
       <div
@@ -469,7 +511,7 @@ function PedidosEmpate({ f }: { f: Financeiro }) {
           <div className="big-number">
             <b>{inteiro(precisa)}</b>
             <span>
-              pedidos pagam tudo · {nomeMes(f.mes)} {f.ehMesAtual ? 'tem até agora' : 'teve'}{' '}
+              pedidos pagam tudo · {nomeCurto(f.periodo)} {f.ehAtual ? 'tem até agora' : 'teve'}{' '}
               <b className={teve >= precisa ? 'ok' : 'bad'}>{inteiro(teve)}</b>
             </span>
           </div>
@@ -483,7 +525,10 @@ function PedidosEmpate({ f }: { f: Financeiro }) {
         </>
       )}
       <div className="goal-facts" style={{ marginTop: 16 }}>
-        <div><span>Custos fixos</span><b>{rs(f.fixos)}</b></div>
+        <div>
+          <span>Custos fixos{f.atual.meses > 1 ? ` (${f.atual.meses} meses)` : ''}</span>
+          <b>{rs(f.fixosPeriodo)}</b>
+        </div>
         <div><span>Anúncio na Meta</span><b>{rs(f.atual.gasto)}</b></div>
         <div><span>Sobra por pedido</span><b>{rs(f.atual.mcPedido)}</b></div>
       </div>
@@ -497,11 +542,7 @@ const reais = (v: number) => `R$ ${Math.floor(v).toLocaleString('pt-BR')}`;
 function InfoLtv({ f }: { f: Financeiro }) {
   const [primeira, d90, , ano] = f.ltv;
   return (
-    <span className="info">
-      <button type="button" className="info-btn" aria-label="Como ler a tabela de LTV" aria-describedby="info-ltv">
-        i
-      </button>
-      <span role="tooltip" id="info-ltv" className="info-tip">
+    <Info id="info-ltv" rotulo="Como ler a tabela de LTV">
         <b>Como ler</b>
         <span>
           Cada linha soma o que a cliente gastou desde a 1ª compra, dentro do prazo. Só entra quem já completou o
@@ -516,6 +557,19 @@ function InfoLtv({ f }: { f: Financeiro }) {
           <li><b>Até {reais(d90.cpa)}:</b> recupera em ~3 meses, se o caixa aguentar.</li>
           <li><b>Perto de {reais(ano.cpa)}:</b> só volta em 1 ano ({pct(ano.volta ?? 0, 0)} voltam). Evite.</li>
         </ul>
+    </Info>
+  );
+}
+
+/** Ícone "i" que mostra uma explicação ao passar o mouse ou tocar. `lado="fim"` abre para a esquerda. */
+function Info({ id, rotulo, lado, children }: { id: string; rotulo: string; lado?: 'fim'; children: ReactNode }) {
+  return (
+    <span className={`info${lado === 'fim' ? ' info-end' : ''}`}>
+      <button type="button" className="info-btn" aria-label={rotulo} aria-describedby={id}>
+        i
+      </button>
+      <span role="tooltip" id={id} className="info-tip">
+        {children}
       </span>
     </span>
   );

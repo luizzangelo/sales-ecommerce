@@ -5,7 +5,7 @@ import { getMetaDiario, getMetas, getSalesData } from '@/lib/data';
 import { getFinanceiroData } from '@/lib/financeiro-data';
 import { calcularFinanceiro } from '@/lib/financeiro';
 import { calcularPainel, nomeMes, rotuloMesCurto, type Painel } from '@/lib/metrics';
-import { dePeriodo, nomeCurto } from '@/lib/periodo';
+import { aPeriodo, dePeriodo, nomeCurto } from '@/lib/periodo';
 import { dataBR, inteiro, moeda, moedaCurta, pct } from '@/lib/format';
 import { PeriodPicker, RefreshButton } from '@/components/Controls';
 import { Donut, MonthlyBars } from '@/components/Charts';
@@ -67,7 +67,7 @@ async function Conteudo({ searchParams }: Props) {
   const p = painel;
   const per = p.periodo;
   const ehMes = per.tipo === 'mes';
-  const empateRoas = await roasDeEmpate(per.meses.filter((m) => m <= p.ultimoMes));
+  const empateRoas = await roasDeEmpate(per.chave);
   const evolucaoTitulo = { dia: 'Dia a dia', semana: 'Semana a semana', mes: 'Mês a mês' }[p.granularidade];
 
   return (
@@ -208,21 +208,10 @@ async function Conteudo({ searchParams }: Props) {
   );
 }
 
-/**
- * ROAS mínimo para o anúncio se pagar (mesma conta da aba Financeiro):
- * receita ÷ margem de contribuição, somando os meses do período.
- */
-async function roasDeEmpate(meses: string[]) {
+/** ROAS mínimo para o anúncio se pagar no período (mesma conta da aba Financeiro). */
+async function roasDeEmpate(periodo: string) {
   try {
-    const dados = await getFinanceiroData();
-    let receita = 0;
-    let mc = 0;
-    for (const m of meses) {
-      const { atual } = calcularFinanceiro(dados, m);
-      receita += atual.s.receita;
-      mc += atual.s.mc;
-    }
-    return mc > 0 ? receita / mc : null;
+    return calcularFinanceiro(await getFinanceiroData(), periodo).empateRoas;
   } catch (e) {
     console.error('[empate]', e);
     return null;
@@ -231,9 +220,9 @@ async function roasDeEmpate(meses: string[]) {
 
 function legendaComparacao(p: Painel) {
   const ant = p.anterior;
-  if (!p.ehAtual) return `Comparado ${dePeriodo(ant).replace(/^de /, 'a ').replace(/^do /, 'ao ')}`;
+  if (!p.ehAtual) return `Comparado ${aPeriodo(ant)}`;
   if (ant.tipo === 'mes') return `Comparado a 1–${Number(p.corteAnterior.slice(8, 10))} de ${nomeCurto(ant)} (mesmo período)`;
-  return `Comparado ${dePeriodo(ant).replace(/^de /, 'a ').replace(/^do /, 'ao ')} até ${dataBR(p.corteAnterior).slice(0, 5)} (mesmo período)`;
+  return `Comparado ${aPeriodo(ant)} até ${dataBR(p.corteAnterior).slice(0, 5)} (mesmo período)`;
 }
 
 function CardHeading({ cor, titulo, nota }: { cor: string; titulo: string; nota?: string }) {

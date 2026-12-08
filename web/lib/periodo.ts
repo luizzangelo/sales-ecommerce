@@ -136,3 +136,30 @@ export function rotuloOpcao(p: Periodo, ehAtual: boolean) {
   const este = { mes: 'Este mês', trimestre: 'Este trimestre', semestre: 'Este semestre', ano: 'Este ano' }[p.tipo];
   return ehAtual ? `${este} · ${nome}` : nome;
 }
+
+/** 'a novembro' · 'ao 3º trimestre de 2026' · 'a 2025' */
+export function aPeriodo(p: Periodo) {
+  return `${p.tipo === 'trimestre' || p.tipo === 'semestre' ? 'ao' : 'a'} ${nomeCurto(p)}`;
+}
+
+export type OpcaoPeriodo = { valor: string; rotulo: string };
+
+/** Listas do seletor (todos os períodos de cada tipo desde o primeiro mês com vendas). */
+export function opcoesDoSeletor(primeiroMes: string, mesHoje: string) {
+  return Object.fromEntries(
+    TIPOS.map((t) => [
+      t.valor,
+      listarPeriodos(t.valor, primeiroMes, mesHoje).map((x) => ({
+        valor: x.chave,
+        rotulo: rotuloOpcao(x, x.meses.includes(mesHoje)),
+      })),
+    ]),
+  ) as Record<TipoPeriodo, OpcaoPeriodo[]>;
+}
+
+/** Período de cada tipo que contém o escolhido (para trocar o tipo no seletor). */
+export function equivalentesDe(p: Periodo, ultimoMes: string) {
+  return Object.fromEntries(
+    TIPOS.map((t) => [t.valor, t.valor === p.tipo ? p.chave : periodoQueContem(t.valor, ultimoMes).chave]),
+  ) as Record<TipoPeriodo, string>;
+}
