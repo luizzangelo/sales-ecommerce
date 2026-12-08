@@ -533,3 +533,14 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
   .daily-wrap { height: 300px; }
   .ponto-rotulo.opcional { display: none; }
 }
+
+/* Seletor de período */
+.period-picker { display: flex; gap: 8px; flex-wrap: wrap; }
+.period-picker .native-select.tipo select { min-width: 140px; }
+.period-picker .native-select:not(.tipo) select { min-width: 260px; }
+@media (max-width: 640px) {
+  .period-picker { width: 100%; }
+  .period-picker .native-select { flex: 1 1 100%; }
+  .period-picker .native-select select { min-width: 0; width: 100%; }
+}
+.goal-hint { grid-column: 1 / -1; margin: 4px 0 0; color: var(--faint); font-size: 0.74rem; line-height: 1.45; }

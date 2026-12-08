@@ -4,9 +4,10 @@ import { Masthead } from '@/components/Masthead';
 import { getMetaDiario, getMetas, getSalesData } from '@/lib/data';
 import { getFinanceiroData } from '@/lib/financeiro-data';
 import { calcularFinanceiro } from '@/lib/financeiro';
-import { calcularPainel, nomeMes, rotuloMesCurto, rotuloMesLongo, type Painel } from '@/lib/metrics';
+import { calcularPainel, nomeMes, rotuloMesCurto, type Painel } from '@/lib/metrics';
+import { dePeriodo, nomeCurto } from '@/lib/periodo';
 import { dataBR, inteiro, moeda, moedaCurta, pct } from '@/lib/format';
-import { MonthPicker, RefreshButton } from '@/components/Controls';
+import { PeriodPicker, RefreshButton } from '@/components/Controls';
 import { Donut, MonthlyBars } from '@/components/Charts';
 import { MetaEditor } from '@/components/MetaEditor';
 import { VendasPorDia } from '@/components/VendasPorDia';
@@ -64,27 +65,25 @@ async function Conteudo({ searchParams }: Props) {
   }
 
   const p = painel;
-  const mesNome = nomeMes(p.mes);
-  const empateRoas = await roasDeEmpate(p.mes);
-  const opcoes = p.mesesDisponiveis.map((m, i) => ({
-    valor: m,
-    rotulo: i === 0 && m === p.hoje.slice(0, 7) ? `Este mês · ${rotuloMesLongo(m)}` : rotuloMesLongo(m),
-  }));
+  const per = p.periodo;
+  const ehMes = per.tipo === 'mes';
+  const empateRoas = await roasDeEmpate(per.meses.filter((m) => m <= p.ultimoMes));
+  const evolucaoTitulo = { dia: 'Dia a dia', semana: 'Semana a semana', mes: 'Mês a mês' }[p.granularidade];
 
   return (
     <>
       <section className="page-hero">
         <div>
-          <p className="eyebrow">{p.ehMesAtual ? `Até ${dataBR(p.hoje)}` : 'Mês fechado'}</p>
+          <p className="eyebrow">{p.ehAtual ? `Até ${dataBR(p.hoje)}` : ehMes ? 'Mês fechado' : 'Período fechado'}</p>
           <h2>
-            Vendas de <span>{mesNome}</span>
+            Vendas {dePeriodo(per).split(' ')[0]} <span>{nomeCurto(per)}</span>
           </h2>
           <p className="lead">
             Faturamento, pedidos e clientes da loja, com os dados puxados direto da Loja Integrada.
           </p>
         </div>
         <div className="hero-actions">
-          <MonthPicker opcoes={opcoes} atual={p.mes} />
+          <PeriodPicker tipo={per.tipo} atual={per.chave} opcoes={p.opcoes} equivalentes={p.equivalentes} />
           <RefreshButton />
         </div>
       </section>
@@ -92,13 +91,11 @@ async function Conteudo({ searchParams }: Props) {
       <section className="section" aria-labelledby="t-resumo">
         <div className="section-title-row">
           <div>
-            <p className="eyebrow">Resumo do mês</p>
+            <p className="eyebrow">Resumo {ehMes ? 'do mês' : 'do período'}</p>
             <h2 id="t-resumo">Principais números</h2>
           </div>
           <span className="caption">
-            {p.ehMesAtual
-              ? `Comparado a 1–${p.diaAtual} de ${nomeMes(p.mesAnterior)} (mesmo período)`
-              : `Comparado a ${nomeMes(p.mesAnterior)}`}
+            {legendaComparacao(p)}
           </span>
         </div>
         <Kpis painel={p} />
@@ -107,19 +104,19 @@ async function Conteudo({ searchParams }: Props) {
       <section className="section" aria-labelledby="t-dia">
         <div className="section-title-row">
           <div>
-            <p className="eyebrow">Dia a dia de {mesNome}</p>
+            <p className="eyebrow">{evolucaoTitulo} {dePeriodo(per)}</p>
             <h2 id="t-dia">Vendas × investimento em anúncios</h2>
           </div>
           <span className="caption">Investimento e compras vêm da conta de anúncios da Meta</span>
         </div>
-        <VendasPorDia key={p.mes} dias={p.diario} empateRoas={empateRoas} />
+        <VendasPorDia key={per.chave} dias={p.evolucao} granularidade={p.granularidade} empateRoas={empateRoas} />
       </section>
 
       <section className="section" aria-labelledby="t-12m">
         <div className="section-title-row">
           <div>
             <p className="eyebrow">Tendência</p>
-            <h2 id="t-12m">Últimos 12 meses</h2>
+            <h2 id="t-12m">{per.tipo === 'ano' ? `Os 12 meses de ${per.chave}` : 'Últimos 12 meses'}</h2>
           </div>
           <span className="caption">Faturamento = total do pedido menos o frete</span>
         </div>
@@ -127,7 +124,7 @@ async function Conteudo({ searchParams }: Props) {
           <article className="card span-3">
             <CardHeading cor="var(--blue)" titulo="Faturamento por mês" nota={`Total no período: ${moeda(p.serie.reduce((s, x) => s + x.faturamento, 0))}`} />
             <div className="chart-wrap">
-              <MonthlyBars id="fat" cor="#5f7bea" formato="moeda" dados={p.serie.map((s) => ({ rotulo: s.rotulo, valor: s.faturamento, destaque: s.mes === p.mes }))} />
+              <MonthlyBars id="fat" cor="#5f7bea" formato="moeda" dados={p.serie.map((s) => ({ rotulo: s.rotulo, valor: s.faturamento, destaque: s.destaque }))} />
             </div>
           </article>
         </div>
@@ -135,13 +132,13 @@ async function Conteudo({ searchParams }: Props) {
           <article className="card">
             <CardHeading cor="var(--violet)" titulo="Pedidos por mês" nota={`${inteiro(p.serie.reduce((s, x) => s + x.pedidos, 0))} pedidos`} />
             <div className="chart-wrap short">
-              <MonthlyBars id="ped" cor="#8b68df" formato="inteiro" dados={p.serie.map((s) => ({ rotulo: s.rotulo, valor: s.pedidos, destaque: s.mes === p.mes }))} />
+              <MonthlyBars id="ped" cor="#8b68df" formato="inteiro" dados={p.serie.map((s) => ({ rotulo: s.rotulo, valor: s.pedidos, destaque: s.destaque }))} />
             </div>
           </article>
           <article className="card">
             <CardHeading cor="var(--mint)" titulo="Ticket médio por mês" nota="Faturamento ÷ pedidos" />
             <div className="chart-wrap short">
-              <MonthlyBars id="tkt" cor="#22a77c" formato="moeda" dados={p.serie.map((s) => ({ rotulo: s.rotulo, valor: s.ticket, destaque: s.mes === p.mes }))} />
+              <MonthlyBars id="tkt" cor="#22a77c" formato="moeda" dados={p.serie.map((s) => ({ rotulo: s.rotulo, valor: s.ticket, destaque: s.destaque }))} />
             </div>
           </article>
         </div>
@@ -150,7 +147,7 @@ async function Conteudo({ searchParams }: Props) {
       <section className="section" aria-labelledby="t-mix">
         <div className="section-title-row">
           <div>
-            <p className="eyebrow">Detalhes de {mesNome}</p>
+            <p className="eyebrow">Detalhes {dePeriodo(per)}</p>
             <h2 id="t-mix">Como a loja vendeu</h2>
           </div>
         </div>
@@ -188,7 +185,7 @@ async function Conteudo({ searchParams }: Props) {
             <p className="eyebrow">Clientes e meta</p>
             <h2 id="t-clientes">Quem mais compra</h2>
           </div>
-          <span className="caption">Clientes: 12 meses até o fim de {mesNome}</span>
+          <span className="caption">Clientes: {rotuloMesCurto(p.inicioJanela)} a {rotuloMesCurto(p.ultimoMes)}</span>
         </div>
         <div className="chart-grid">
           <article className="card span-2">
@@ -211,14 +208,32 @@ async function Conteudo({ searchParams }: Props) {
   );
 }
 
-/** ROAS mínimo para o anúncio se pagar no mês (mesma conta da aba Financeiro). */
-async function roasDeEmpate(mes: string) {
+/**
+ * ROAS mínimo para o anúncio se pagar (mesma conta da aba Financeiro):
+ * receita ÷ margem de contribuição, somando os meses do período.
+ */
+async function roasDeEmpate(meses: string[]) {
   try {
-    return calcularFinanceiro(await getFinanceiroData(), mes).empateRoas;
+    const dados = await getFinanceiroData();
+    let receita = 0;
+    let mc = 0;
+    for (const m of meses) {
+      const { atual } = calcularFinanceiro(dados, m);
+      receita += atual.s.receita;
+      mc += atual.s.mc;
+    }
+    return mc > 0 ? receita / mc : null;
   } catch (e) {
     console.error('[empate]', e);
     return null;
   }
+}
+
+function legendaComparacao(p: Painel) {
+  const ant = p.anterior;
+  if (!p.ehAtual) return `Comparado ${dePeriodo(ant).replace(/^de /, 'a ').replace(/^do /, 'ao ')}`;
+  if (ant.tipo === 'mes') return `Comparado a 1–${Number(p.corteAnterior.slice(8, 10))} de ${nomeCurto(ant)} (mesmo período)`;
+  return `Comparado ${dePeriodo(ant).replace(/^de /, 'a ').replace(/^do /, 'ao ')} até ${dataBR(p.corteAnterior).slice(0, 5)} (mesmo período)`;
 }
 
 function CardHeading({ cor, titulo, nota }: { cor: string; titulo: string; nota?: string }) {
@@ -363,19 +378,24 @@ function Meta({ painel }: { painel: Painel }) {
           <span>{atingida ? 'Acima da meta' : 'Falta'}</span>
           <b className={atingida ? 'ok' : ''}>{moeda(Math.abs(meta.alvo - meta.valor))}</b>
         </div>
-        {painel.ehMesAtual && (
+        {painel.ehAtual && (
           <div>
-            <span>Projeção do mês</span>
+            <span>Projeção {painel.periodo.tipo === 'mes' ? 'do mês' : 'do período'}</span>
             <b className={meta.projecao >= meta.alvo ? 'ok' : ''}>{moeda(meta.projecao)}</b>
           </div>
         )}
       </div>
-      <MetaEditor key={painel.mes} mes={painel.mes} rotuloMes={nomeMes(painel.mes)} valor={meta.alvo} />
+      {painel.periodo.tipo === 'mes' ? (
+        <MetaEditor key={painel.periodo.chave} mes={painel.periodo.chave} rotuloMes={nomeMes(painel.periodo.chave)} valor={meta.alvo} />
+      ) : (
+        <p className="goal-hint">A meta do período é a soma das metas de cada mês. Para mudar, escolha um mês no seletor.</p>
+      )}
     </div>
   );
 }
 
-function notaMeta({ meta }: Painel) {
+function notaMeta({ meta, periodo }: Painel) {
+  if (periodo.tipo !== 'mes') return `Soma de ${meta.meses} metas mensais: ${moeda(meta.alvo)}`;
   if (meta.definida) return `Meta: ${moeda(meta.alvo)}`;
   if (meta.herdadaDe) return `Mesma meta de ${rotuloMesCurto(meta.herdadaDe)}`;
   return 'Meta padrão';

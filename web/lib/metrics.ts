@@ -1,4 +1,15 @@
 import type { MetaDia, SalesData } from './data';
+import {
+  TIPOS,
+  deslocarData,
+  lerPeriodo,
+  listarPeriodos,
+  periodoAnterior,
+  periodoQueContem,
+  rotuloOpcao,
+  tamanhoEmMeses,
+  type TipoPeriodo,
+} from './periodo';
 
 /** Mesmas situações que o dashboard Streamlit descartava. */
 export const SITUACOES_EXCLUIDAS = new Set(['Pedido Cancelado', 'Pagamento devolvido']);
@@ -82,9 +93,36 @@ function metaDoMes(metas: Record<string, number>, mes: string) {
   return { alvo: META_MENSAL, herdadaDe: null as string | null, definida: false };
 }
 
+export type Granularidade = 'dia' | 'semana' | 'mes';
+
+export type PontoEvolucao = {
+  data: string;
+  rotulo: string;
+  /** Cabeçalho do tooltip: '03/12' · 'Semana de 06/10 a 12/10' · 'novembro de 2026' */
+  dica: string;
+  faturamento: number;
+  pedidos: number;
+  gasto: number;
+  compras: number;
+  roas: number | null;
+};
+
+const ddmm = (data: string) => `${data.slice(8, 10)}/${data.slice(5, 7)}`;
+
+/** Soma dias corridos a uma data 'YYYY-MM-DD'. */
+function somarDias(data: string, n: number) {
+  const d = new Date(`${data}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+function diasEntre(a: string, b: string) {
+  return Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
+}
+
 export function calcularPainel(
   dados: SalesData,
-  mesParam?: string,
+  periodoParam?: string,
   metas: Record<string, number> = {},
   metaDiaria: Record<string, MetaDia> = {},
 ) {
@@ -111,45 +149,62 @@ export function calcularPainel(
   const listaPedidos = [...pedidos.values()];
 
   const mesesComDados = [...new Set(listaPedidos.map((p) => p.mes))].sort();
-  const mesesDisponiveis = [...new Set([...mesesComDados, mesHoje])].sort().reverse().slice(0, 24);
-  const mes = mesParam && /^\d{4}-\d{2}$/.test(mesParam) && mesParam <= mesHoje ? mesParam : mesHoje;
-  const mesAnterior = somarMeses(mes, -1);
+  const primeiroMes = mesesComDados[0] ?? mesHoje;
+  const opcoes = Object.fromEntries(
+    TIPOS.map((t) => [
+      t.valor,
+      listarPeriodos(t.valor, primeiroMes, mesHoje).map((x) => ({
+        valor: x.chave,
+        rotulo: rotuloOpcao(x, x.meses.includes(mesHoje)),
+      })),
+    ]),
+  ) as Record<TipoPeriodo, { valor: string; rotulo: string }[]>;
 
-  // ateDia: limita o mês aos dias 1..ateDia (comparação justa com o mês em andamento)
-  const resumoMes = (m: string, ateDia = 31) => {
-    const dentro = (data: string) => data.startsWith(m) && Number(data.slice(8, 10)) <= ateDia;
-    const ps = listaPedidos.filter((p) => p.mes === m && dentro(p.data));
-    const faturamento = ps.reduce((s, p) => s + p.valorVenda, 0);
-    const produtos = itens
-      .filter((i) => dentro(i.data))
-      .reduce((s, i) => s + i.quantidade, 0);
-    return {
-      faturamento,
-      pedidos: ps.length,
-      ticket: ps.length ? faturamento / ps.length : 0,
-      produtos,
-    };
+  const periodo = lerPeriodo(periodoParam, mesHoje);
+  const ehAtual = periodo.meses.includes(mesHoje);
+  // Último mês com dias já vividos (no período em andamento, o mês atual)
+  const ultimoMes = ehAtual ? mesHoje : periodo.meses.at(-1)!;
+  const corte = ehAtual ? hoje : periodo.fim;
+
+  // Comparação justa: período anterior até a mesma data relativa
+  const anterior = periodoAnterior(periodo);
+  const n = tamanhoEmMeses(periodo);
+  const corteAnterior = ehAtual ? deslocarData(hoje, -n) : anterior.fim;
+
+  // Período equivalente nos outros tipos (para trocar o tipo no seletor)
+  const equivalentes = Object.fromEntries(
+    TIPOS.map((t) => [t.valor, t.valor === periodo.tipo ? periodo.chave : periodoQueContem(t.valor, ultimoMes).chave]),
+  ) as Record<TipoPeriodo, string>;
+
+  const dentro = (data: string, ini: string, fim: string) => {
+    const d = data.slice(0, 10);
+    return d >= ini && d <= fim;
   };
-  const ehMesAtual = mes === mesHoje;
-  const diaHoje = Number(hoje.slice(8, 10));
-  const atual = resumoMes(mes);
-  const anterior = resumoMes(mesAnterior, ehMesAtual ? diaHoje : 31);
+  const resumo = (ini: string, fim: string) => {
+    const ps = listaPedidos.filter((p) => dentro(p.data, ini, fim));
+    const faturamento = ps.reduce((s, p) => s + p.valorVenda, 0);
+    const produtos = itens.filter((i) => dentro(i.data, ini, fim)).reduce((s, i) => s + i.quantidade, 0);
+    return { faturamento, pedidos: ps.length, ticket: ps.length ? faturamento / ps.length : 0, produtos };
+  };
+  const resumoMes = (m: string) => resumo(`${m}-01`, `${m}-31`);
+
+  const atual = resumo(periodo.inicio, corte);
+  const antes = resumo(anterior.inicio, corteAnterior);
 
   const kpis = (['faturamento', 'pedidos', 'ticket', 'produtos'] as const).map((k) => ({
     chave: k,
     valor: atual[k],
-    anterior: anterior[k],
-    delta: delta(atual[k], anterior[k]),
+    anterior: antes[k],
+    delta: delta(atual[k], antes[k]),
   }));
 
-  // Série dos 12 meses que terminam no mês escolhido
+  // Série dos 12 meses que terminam no último mês do período
   const serie = Array.from({ length: 12 }, (_, idx) => {
-    const m = somarMeses(mes, idx - 11);
-    const r = resumoMes(m);
-    return { mes: m, rotulo: rotuloMesCurto(m), ...r };
+    const m = somarMeses(ultimoMes, idx - 11);
+    return { mes: m, rotulo: rotuloMesCurto(m), destaque: periodo.meses.includes(m), ...resumoMes(m) };
   });
 
-  const pedidosMes = listaPedidos.filter((p) => p.mes === mes);
+  const pedidosPeriodo = listaPedidos.filter((p) => dentro(p.data, periodo.inicio, corte));
 
   const agrupar = <T,>(lista: T[], chave: (x: T) => string, valor: (x: T) => number) => {
     const mapa = new Map<string, number>();
@@ -159,22 +214,19 @@ export function calcularPainel(
       .sort((a, b) => b.valor - a.valor);
   };
 
-  const pagamentos = agrupar(pedidosMes, (p) => p.pagamento, (p) => p.valorVenda);
-  const envios = agrupar(pedidosMes, (p) => p.envio, () => 1);
+  const pagamentos = agrupar(pedidosPeriodo, (p) => p.pagamento, (p) => p.valorVenda);
+  const envios = agrupar(pedidosPeriodo, (p) => p.envio, () => 1);
   const topProdutos = agrupar(
-    itens.filter((i) => i.data.startsWith(mes)),
+    itens.filter((i) => dentro(i.data, periodo.inicio, corte)),
     (i) => i.produto ?? 'Sem nome',
     (i) => i.quantidade,
   ).slice(0, 5);
 
-  // Melhores clientes nos 12 meses até o fim do mês escolhido
-  const inicioJanela = somarMeses(mes, -11);
-  const porCliente = new Map<
-    string,
-    { nome: string; total: number; compras: number; ultima: string }
-  >();
+  // Melhores clientes: 12 meses até o fim do período (ou o período todo, se maior)
+  const inicioJanela = [periodo.meses[0], somarMeses(ultimoMes, -11)].sort()[0];
+  const porCliente = new Map<string, { nome: string; total: number; compras: number; ultima: string }>();
   for (const p of listaPedidos) {
-    if (p.mes < inicioJanela || p.mes > mes) continue;
+    if (p.mes < inicioJanela || p.mes > ultimoMes) continue;
     const c = porCliente.get(p.cliente) ?? { nome: p.nome, total: 0, compras: 0, ultima: '' };
     c.total += p.valorVenda;
     c.compras += 1;
@@ -193,8 +245,8 @@ export function calcularPainel(
   const [ha, hm, hd] = hoje.split('-').map(Number);
 
   const faixas = new Map<string, number>();
-  for (const n of dados.nascimentos) {
-    const [a, m, d] = n.split('-').map(Number);
+  for (const nasc of dados.nascimentos) {
+    const [a, m, d] = nasc.split('-').map(Number);
     if (!a || a < 1900) continue;
     let idade = ha - a;
     if (hm < m || (hm === m && hd < d)) idade -= 1;
@@ -209,54 +261,86 @@ export function calcularPainel(
     pct: totalIdades ? (faixas.get(f)! / totalIdades) * 100 : 0,
   }));
 
-  const metaMes = metaDoMes(metas, mes);
-  const ultimoDia = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate();
-  const diaAtual = mes === mesHoje ? hd : ultimoDia;
+  // Meta: a do mês, ou a soma das metas dos meses do período
+  const metasDosMeses = periodo.meses.map((m) => metaDoMes(metas, m));
+  const metaMes = metasDosMeses[0];
+  const alvo = metasDosMeses.reduce((s, x) => s + x.alvo, 0);
+  const diasTotais = diasEntre(periodo.inicio, periodo.fim) + 1;
+  const diasDecorridos = diasEntre(periodo.inicio, corte) + 1;
 
-  // Dia a dia do mês escolhido (até hoje, no mês em andamento)
+  // Evolução dentro do período: por dia (mês), semana (trimestre) ou mês (semestre e ano)
+  const granularidade: Granularidade = periodo.tipo === 'mes' ? 'dia' : periodo.tipo === 'trimestre' ? 'semana' : 'mes';
   const porDia = new Map<string, { faturamento: number; pedidos: number }>();
-  for (const p of pedidosMes) {
+  for (const p of pedidosPeriodo) {
     const d = porDia.get(p.data.slice(0, 10)) ?? { faturamento: 0, pedidos: 0 };
     d.faturamento += p.valorVenda;
     d.pedidos += 1;
     porDia.set(p.data.slice(0, 10), d);
   }
-  const diario = Array.from({ length: diaAtual }, (_, i) => {
-    const dd = String(i + 1).padStart(2, '0');
-    const data = `${mes}-${dd}`;
-    const v = porDia.get(data) ?? { faturamento: 0, pedidos: 0 };
-    const meta = metaDiaria[data];
-    const gasto = meta?.gasto ?? 0;
-    return {
-      data,
-      rotulo: `${dd}/${mes.slice(5, 7)}`,
-      ...v,
-      gasto,
-      compras: meta?.compras ?? 0,
-      roas: gasto > 0 ? v.faturamento / gasto : null,
-    };
-  });
+  const baldes = new Map<string, PontoEvolucao>();
+  for (let dia = periodo.inicio; dia <= corte; dia = somarDias(dia, 1)) {
+    let chave: string;
+    let rotulo: string;
+    let dica: string;
+    if (granularidade === 'dia') {
+      chave = dia;
+      rotulo = ddmm(dia);
+      dica = rotulo;
+    } else if (granularidade === 'semana') {
+      // Semanas de segunda a domingo, cortadas nas bordas do período
+      const segunda = somarDias(dia, -((new Date(`${dia}T12:00:00Z`).getUTCDay() + 6) % 7));
+      chave = segunda < periodo.inicio ? periodo.inicio : segunda;
+      const domingo = somarDias(segunda, 6);
+      const fimSemana = domingo > corte ? corte : domingo;
+      rotulo = ddmm(chave);
+      dica = `Semana de ${ddmm(chave)} a ${ddmm(fimSemana)}`;
+    } else {
+      chave = dia.slice(0, 7);
+      rotulo = rotuloMesCurto(chave);
+      dica = rotuloMesLongo(chave);
+    }
+    const b = baldes.get(chave) ?? { data: chave, rotulo, dica, faturamento: 0, pedidos: 0, gasto: 0, compras: 0, roas: null };
+    const v = porDia.get(dia);
+    const meta = metaDiaria[dia];
+    if (v) {
+      b.faturamento += v.faturamento;
+      b.pedidos += v.pedidos;
+    }
+    if (meta) {
+      b.gasto += meta.gasto;
+      b.compras += meta.compras ?? 0;
+    }
+    if (granularidade === 'semana') b.dica = dica;
+    baldes.set(chave, b);
+  }
+  const evolucao = [...baldes.values()].map((b) => ({ ...b, roas: b.gasto > 0 ? b.faturamento / b.gasto : null }));
 
   return {
     hoje,
-    mes,
-    mesAnterior,
-    ehMesAtual,
-    diaAtual,
-    ultimoDia,
-    mesesDisponiveis,
+    periodo,
+    ehAtual,
+    ultimoMes,
+    corte,
+    anterior,
+    corteAnterior,
+    opcoes,
+    equivalentes,
     kpis,
     serie,
-    diario,
+    granularidade,
+    evolucao,
     pagamentos,
     envios,
     topProdutos,
     topClientes,
+    inicioJanela,
     meta: {
       ...metaMes,
+      alvo,
+      meses: periodo.meses.length,
       valor: atual.faturamento,
-      pct: metaMes.alvo ? (atual.faturamento / metaMes.alvo) * 100 : 0,
-      projecao: diaAtual ? (atual.faturamento / diaAtual) * ultimoDia : 0,
+      pct: alvo ? (atual.faturamento / alvo) * 100 : 0,
+      projecao: diasDecorridos ? (atual.faturamento / diasDecorridos) * diasTotais : 0,
     },
     idades,
     totalIdades,

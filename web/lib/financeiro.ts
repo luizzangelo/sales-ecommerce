@@ -114,7 +114,7 @@ export function calcularFinanceiro(d: DadosFinanceiro, mesParam?: string, premis
   const { pedidos } = montarPedidos(d, p);
 
   const mesesComDados = [...new Set(pedidos.map((o) => o.mes))].sort();
-  const mesesDisponiveis = [...new Set([...mesesComDados, mesHoje])].sort().reverse().slice(0, 24);
+  const mesesDisponiveis = [...new Set([...mesesComDados, mesHoje])].sort().reverse();
   const mes = mesParam && /^\d{4}-\d{2}$/.test(mesParam) && mesParam <= mesHoje ? mesParam : mesHoje;
   const mesAnterior = somarMeses(mes, -1);
   const ehMesAtual = mes === mesHoje;

@@ -17,6 +17,7 @@ import {
 export type Dia = {
   data: string;
   rotulo: string;
+  dica: string;
   faturamento: number;
   pedidos: number;
   gasto: number;
@@ -26,11 +27,14 @@ export type Dia = {
 
 type Visao = 'fi' | 'pc' | 'roas';
 
-const VISOES: { valor: Visao; rotulo: string }[] = [
-  { valor: 'fi', rotulo: 'Faturamento × Investimento' },
-  { valor: 'pc', rotulo: 'Pedidos × Compras (Meta)' },
-  { valor: 'roas', rotulo: 'ROAS do dia' },
-];
+type Granularidade = 'dia' | 'semana' | 'mes';
+
+/** 'dia' → por dia, do dia… */
+const TEXTO: Record<Granularidade, { por: string; do: string; titulo: string }> = {
+  dia: { por: 'por dia', do: 'do dia', titulo: 'Vendas por dia' },
+  semana: { por: 'por semana', do: 'da semana', titulo: 'Vendas por semana' },
+  mes: { por: 'por mês', do: 'do mês', titulo: 'Vendas por mês' },
+};
 
 const COR = {
   faturamento: '#6f87f0',
@@ -58,8 +62,11 @@ function teto(max: number) {
   if (max <= 0) return 1;
   const alvo = max * 1.18;
   const base = 10 ** Math.floor(Math.log10(alvo));
-  return [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((f) => f * base >= alvo)! * base;
+  // Tetos que divididos em 4 dão marcas redondas
+  return [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10].find((f) => f * base >= alvo)! * base;
 }
+
+const marcas = (t: number) => [0, t / 4, t / 2, (t * 3) / 4, t];
 
 type Serie = {
   chave: keyof Dia;
@@ -92,9 +99,23 @@ type RotuloProps = {
   index?: number;
 };
 
-export function VendasPorDia({ dias, empateRoas }: { dias: Dia[]; empateRoas: number | null }) {
+export function VendasPorDia({
+  dias,
+  granularidade,
+  empateRoas,
+}: {
+  dias: Dia[];
+  granularidade: Granularidade;
+  empateRoas: number | null;
+}) {
   const [visao, setVisao] = useState<Visao>('fi');
-  const series = SERIES[visao];
+  const t = TEXTO[granularidade];
+  const visoes: { valor: Visao; rotulo: string }[] = [
+    { valor: 'fi', rotulo: 'Faturamento × Investimento' },
+    { valor: 'pc', rotulo: 'Pedidos × Compras (Meta)' },
+    { valor: 'roas', rotulo: `ROAS ${t.por}` },
+  ];
+  const series = SERIES[visao].map((s) => (s.chave === 'roas' ? { ...s, nome: `ROAS ${t.do}` } : s));
   const n = dias.length;
   const raio = n > 16 ? 3 : 4;
 
@@ -148,14 +169,14 @@ export function VendasPorDia({ dias, empateRoas }: { dias: Dia[]; empateRoas: nu
       : visao === 'pc'
         ? `${int.format(soma('pedidos'))} pedidos · ${int.format(soma('compras'))} compras atribuídas à Meta`
         : gasto > 0
-          ? `ROAS do mês: ${vezes(fat / gasto)}${empateRoas ? ` · empate: ${vezes(empateRoas)}` : ''}`
-          : 'Sem investimento em anúncios neste mês';
+          ? `ROAS no período: ${vezes(fat / gasto)}${empateRoas ? ` · empate: ${vezes(empateRoas)}` : ''}`
+          : 'Sem investimento em anúncios neste período';
   const descricao =
     visao === 'fi'
       ? 'Faturamento na escala da esquerda e investimento na da direita.'
       : visao === 'pc'
         ? 'Pedidos reais da loja e compras que a Meta atribui aos anúncios.'
-        : 'Faturamento do dia ÷ investimento do dia. Abaixo da linha de empate, o dia não se pagou.';
+        : `Faturamento ${t.do} ÷ investimento ${t.do}. Abaixo da linha de empate, o anúncio não se pagou.`;
 
   return (
     <article className="card daily-card">
@@ -164,7 +185,7 @@ export function VendasPorDia({ dias, empateRoas }: { dias: Dia[]; empateRoas: nu
           <div className="card-heading" style={{ marginBottom: 4 }}>
             <div>
               <span className="metric-dot" style={{ ['--tint' as string]: series[0].cor }} />
-              <h3>Vendas por dia</h3>
+              <h3>{t.titulo}</h3>
             </div>
           </div>
           <p className="daily-desc">{descricao}</p>
@@ -174,7 +195,7 @@ export function VendasPorDia({ dias, empateRoas }: { dias: Dia[]; empateRoas: nu
           <span>Métrica</span>
           <div className="native-select">
             <select value={visao} onChange={(e) => setVisao(e.target.value as Visao)}>
-              {VISOES.map((v) => (
+              {visoes.map((v) => (
                 <option key={v.valor} value={v.valor}>
                   {v.rotulo}
                 </option>
@@ -203,7 +224,7 @@ export function VendasPorDia({ dias, empateRoas }: { dias: Dia[]; empateRoas: nu
             <YAxis
               yAxisId="esq"
               domain={[0, dominio.esq]}
-              tickCount={5}
+              ticks={marcas(dominio.esq)}
               width={58}
               tickLine={false}
               axisLine={false}
@@ -214,8 +235,8 @@ export function VendasPorDia({ dias, empateRoas }: { dias: Dia[]; empateRoas: nu
               yAxisId="dir"
               orientation="right"
               domain={[0, dominio.dir]}
-              tickCount={5}
-              width={visao === 'fi' ? 44 : 8}
+              ticks={marcas(dominio.dir)}
+              width={visao === 'fi' ? 56 : 8}
               hide={visao !== 'fi'}
               tickLine={false}
               axisLine={false}
@@ -229,13 +250,13 @@ export function VendasPorDia({ dias, empateRoas }: { dias: Dia[]; empateRoas: nu
                 const d = payload[0].payload as Dia;
                 return (
                   <div className="chart-tooltip">
-                    <span>{d.rotulo}</span>
+                    <span>{d.dica}</span>
                     {series.map((s) => (
                       <strong key={s.chave}>
                         {s.nome}: {d[s.chave] == null ? '—' : s.fmtTooltip(Number(d[s.chave]))}
                       </strong>
                     ))}
-                    {visao === 'fi' && d.roas != null && <span>ROAS do dia: {vezes(d.roas)}</span>}
+                    {visao === 'fi' && d.roas != null && <span>ROAS {t.do}: {vezes(d.roas)}</span>}
                   </div>
                 );
               }}

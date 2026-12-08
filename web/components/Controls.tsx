@@ -37,6 +37,72 @@ export function MonthPicker({ opcoes, atual }: { opcoes: Opcao[]; atual: string 
   );
 }
 
+type TipoPeriodo = 'mes' | 'trimestre' | 'semestre' | 'ano';
+
+const TIPOS_ROTULO: { valor: TipoPeriodo; rotulo: string }[] = [
+  { valor: 'mes', rotulo: 'Mês' },
+  { valor: 'trimestre', rotulo: 'Trimestre' },
+  { valor: 'semestre', rotulo: 'Semestre' },
+  { valor: 'ano', rotulo: 'Ano' },
+];
+
+const Seta = () => (
+  <svg viewBox="0 0 20 20" aria-hidden="true">
+    <path d="m5 8 5 5 5-5" />
+  </svg>
+);
+
+/** Seletor de período em duas partes: o tipo (mês, trimestre…) e qual deles. */
+export function PeriodPicker({
+  tipo,
+  atual,
+  opcoes,
+  equivalentes,
+}: {
+  tipo: TipoPeriodo;
+  atual: string;
+  opcoes: Record<TipoPeriodo, Opcao[]>;
+  /** Período de cada tipo que contém o período atual */
+  equivalentes: Record<TipoPeriodo, string>;
+}) {
+  const router = useRouter();
+  const params = useSearchParams();
+  const caminho = usePathname();
+  const [pending, start] = useTransition();
+
+  const ir = (valor: string) => {
+    const p = new URLSearchParams(params.toString());
+    if (valor === opcoes.mes[0]?.valor) p.delete('mes');
+    else p.set('mes', valor);
+    start(() => router.push(p.size ? `${caminho}?${p}` : caminho, { scroll: false }));
+  };
+
+  return (
+    <div className="period-picker" aria-busy={pending}>
+      <div className="native-select tipo">
+        <select aria-label="Tipo de período" value={tipo} onChange={(e) => ir(equivalentes[e.target.value as TipoPeriodo])}>
+          {TIPOS_ROTULO.map((t) => (
+            <option key={t.valor} value={t.valor}>
+              {t.rotulo}
+            </option>
+          ))}
+        </select>
+        <Seta />
+      </div>
+      <div className="native-select">
+        <select aria-label="Período" value={atual} onChange={(e) => ir(e.target.value)}>
+          {opcoes[tipo].map((o) => (
+            <option key={o.valor} value={o.valor}>
+              {o.rotulo}
+            </option>
+          ))}
+        </select>
+        <Seta />
+      </div>
+    </div>
+  );
+}
+
 export function RefreshButton() {
   const [rodando, setRodando] = useState(false);
   const [mensagem, setMensagem] = useState<{ texto: string; erro?: boolean } | null>(null);
