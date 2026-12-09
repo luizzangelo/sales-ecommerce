@@ -75,8 +75,6 @@ CREATE TABLE IF NOT EXISTS meta_ads_diario (
     valor_compras     NUMERIC,
     atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
--- Só o painel lê (conexão direta ao Postgres), sem acesso pela API pública
-ALTER TABLE meta_ads_diario ENABLE ROW LEVEL SECURITY;
 CREATE TABLE IF NOT EXISTS fin_config (
     id                INT PRIMARY KEY DEFAULT 1,
     dados             JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -94,6 +92,17 @@ CREATE TABLE IF NOT EXISTS fin_custo_peca (
     custo             NUMERIC NOT NULL,
     atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Só o painel e o pipeline leem (conexão direta ao Postgres, dono das tabelas).
+-- RLS ligado e sem políticas fecha o acesso pela API pública do Supabase
+ALTER TABLE li_raw_pedido ENABLE ROW LEVEL SECURITY;
+ALTER TABLE li_raw_cliente ENABLE ROW LEVEL SECURITY;
+ALTER TABLE li_sync_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE li_produto ENABLE ROW LEVEL SECURITY;
+ALTER TABLE meta_ads_mensal ENABLE ROW LEVEL SECURITY;
+ALTER TABLE meta_ads_diario ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fin_config ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fin_custo_fixo ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fin_custo_peca ENABLE ROW LEVEL SECURITY;
 """
 
 
