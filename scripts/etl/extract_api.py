@@ -15,6 +15,7 @@ from datetime import timedelta
 import pandas as pd
 from sqlalchemy import text
 
+from cores import nomes_das_variacoes
 from li_api import LojaIntegradaAPI, id_from_uri
 
 STAGING_DIR = 'data/staging'
@@ -472,10 +473,16 @@ def salvar_estoque(api, engine, produtos, estoques):
     ativos = {p['id'] for p in produtos if p.get('ativo')}
     uris = {u for l in linhas if l['ativo'] and l['produto_id'] in ativos for u in l['uris']}
     nomes = _nomes_variacoes(api, engine, uris)
+    sku_pai = {p['id']: p.get('sku') or '' for p in produtos}
+    por_peca = {}
     for l in linhas:
-        partes = [nomes[u] for u in l.pop('uris') if u in nomes]
-        sku = l.pop('sku')
-        l['variacao'] = ' · '.join(partes) or (None if l['id'] == l['produto_id'] else sku)
+        por_peca.setdefault(l['produto_id'], []).append(l)
+    for pid, grupo in por_peca.items():
+        variacoes = [([nomes[u] for u in l['uris'] if u in nomes], l['sku']) for l in grupo]
+        for l, rotulo in zip(grupo, nomes_das_variacoes(variacoes, sku_pai.get(pid))):
+            sku = l.pop('sku')
+            l.pop('uris')
+            l['variacao'] = rotulo or (None if l['id'] == l['produto_id'] else sku)
 
     with engine.begin() as conn:
         conn.execute(text('DELETE FROM li_estoque'))
