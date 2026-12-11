@@ -112,6 +112,12 @@ CREATE TABLE IF NOT EXISTS li_variacao_nome (
     uri               TEXT PRIMARY KEY,
     nome              TEXT NOT NULL
 );
+-- Disparos do agendador (/api/sync do painel), para não disparar duas vezes seguidas
+CREATE TABLE IF NOT EXISTS painel_disparo (
+    id                SERIAL PRIMARY KEY,
+    em                TIMESTAMPTZ NOT NULL DEFAULT now(),
+    disparado         BOOLEAN
+);
 -- Só o painel e o pipeline leem (conexão direta ao Postgres, dono das tabelas).
 -- RLS ligado e sem políticas fecha o acesso pela API pública do Supabase
 ALTER TABLE li_raw_pedido ENABLE ROW LEVEL SECURITY;
@@ -124,6 +130,7 @@ ALTER TABLE fin_config ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_custo_fixo ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_custo_peca ENABLE ROW LEVEL SECURITY;
 ALTER TABLE li_estoque ENABLE ROW LEVEL SECURITY;
+ALTER TABLE painel_disparo ENABLE ROW LEVEL SECURITY;
 ALTER TABLE li_variacao_nome ENABLE ROW LEVEL SECURITY;
 """
 
