@@ -1,4 +1,4 @@
-import type { DadosFinanceiro, ItemFin, Premissas } from './financeiro-data';
+import type { DadosFinanceiro, ItemFin, PecaEstoque, Premissas } from './financeiro-data';
 import { SITUACOES_EXCLUIDAS, hojeSaoPaulo, rotuloMesCurto, somarMeses } from './metrics';
 import { chaveProduto } from './numero';
 import { equivalentesDe, lerPeriodo, opcoesDoSeletor, periodoAnterior } from './periodo';
@@ -481,3 +481,66 @@ export function calcularCustos(d: DadosFinanceiro, mesParam?: string) {
 }
 
 export type Custos = ReturnType<typeof calcularCustos>;
+
+export type SituacaoEstoque = 'esgotada' | 'acabando' | 'ok';
+
+/** Dias de vendas usados para medir o ritmo de saída de cada peça. */
+export const DIAS_RITMO = 90;
+
+/**
+ * Estoque das peças ativas na ordem da tabela de custos (faturamento dos 12 meses
+ * até `mes`). "Dura" = estoque ÷ ritmo de vendas dos últimos 90 dias.
+ */
+export function calcularEstoque(d: DadosFinanceiro, pecas: PecaEstoque[], mes: string) {
+  const hoje = hojeSaoPaulo();
+  const inicio = somarMeses(mes, -11);
+  const desde = new Date(Date.parse(`${hoje}T00:00:00Z`) - DIAS_RITMO * 864e5).toISOString().slice(0, 10);
+
+  const vendas = new Map<string, { receita: number; pecas: number; recentes: number }>();
+  for (const it of d.itens) {
+    if (SITUACOES_EXCLUIDAS.has(it.situacao ?? '')) continue;
+    const k = chaveProduto(it.produto);
+    const v = vendas.get(k) ?? { receita: 0, pecas: 0, recentes: 0 };
+    const m = it.data.slice(0, 7);
+    if (m >= inicio && m <= mes) {
+      v.receita += it.qtd * it.precoEfetivo;
+      v.pecas += it.qtd;
+    }
+    if (it.data.slice(0, 10) > desde) v.recentes += it.qtd;
+    vendas.set(k, v);
+  }
+
+  const linhas = pecas
+    .map((p) => {
+      const v = vendas.get(chaveProduto(p.nome)) ?? { receita: 0, pecas: 0, recentes: 0 };
+      const estoque = p.variacoes.reduce((s, x) => s + x.disponivel, 0);
+      const ritmo = v.recentes / DIAS_RITMO;
+      const dias = estoque > 0 && ritmo > 0 ? Math.round(estoque / ritmo) : null;
+      const situacao: SituacaoEstoque =
+        estoque === 0 ? 'esgotada' : estoque <= 2 || (dias != null && dias < 30) ? 'acabando' : 'ok';
+      return {
+        id: p.id,
+        nome: p.nome,
+        url: p.url ?? `https://www.usenano.com.br/buscar?q=${encodeURIComponent(p.nome)}`,
+        receita: v.receita,
+        vendidas12: v.pecas,
+        vendidas90: v.recentes,
+        estoque,
+        dias,
+        situacao,
+        variacoes: p.variacoes,
+      };
+    })
+    .sort((a, b) => b.receita - a.receita || b.estoque - a.estoque || a.nome.localeCompare(b.nome, 'pt-BR'));
+
+  const conta = (s: SituacaoEstoque) => linhas.filter((l) => l.situacao === s).length;
+  return {
+    linhas,
+    diasRitmo: DIAS_RITMO,
+    unidades: linhas.reduce((s, l) => s + l.estoque, 0),
+    contagens: { todas: linhas.length, esgotada: conta('esgotada'), acabando: conta('acabando'), ok: conta('ok') },
+  };
+}
+
+export type Estoque = ReturnType<typeof calcularEstoque>;
+export type LinhaEstoque = Estoque['linhas'][number];

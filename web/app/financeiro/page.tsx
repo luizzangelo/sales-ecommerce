@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense, type ReactNode } from 'react';
 import { io } from 'next/cache';
+import { Info } from '@/components/Info';
 import { Masthead } from '@/components/Masthead';
 import { PeriodPicker, RefreshButton } from '@/components/Controls';
 import { Donut, MonthlyBars } from '@/components/Charts';
@@ -558,19 +559,5 @@ function InfoLtv({ f }: { f: Financeiro }) {
           <li><b>Perto de {reais(ano.cpa)}:</b> só volta em 1 ano ({pct(ano.volta ?? 0, 0)} voltam). Evite.</li>
         </ul>
     </Info>
-  );
-}
-
-/** Ícone "i" que mostra uma explicação ao passar o mouse ou tocar. `lado="fim"` abre para a esquerda. */
-function Info({ id, rotulo, lado, children }: { id: string; rotulo: string; lado?: 'fim'; children: ReactNode }) {
-  return (
-    <span className={`info${lado === 'fim' ? ' info-end' : ''}`}>
-      <button type="button" className="info-btn" aria-label={rotulo} aria-describedby={id}>
-        i
-      </button>
-      <span role="tooltip" id={id} className="info-tip">
-        {children}
-      </span>
-    </span>
   );
 }

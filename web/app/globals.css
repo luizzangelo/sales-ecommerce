@@ -509,7 +509,7 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
   width: 380px; max-width: calc(100vw - 32px); padding: 14px 16px;
   border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface-3);
   box-shadow: var(--shadow); color: var(--muted); font-size: 0.8rem; font-weight: 400;
-  line-height: 1.5; letter-spacing: 0; text-transform: none;
+  line-height: 1.5; letter-spacing: 0; text-transform: none; white-space: normal; text-align: left;
   opacity: 0; visibility: hidden; transform: translateY(-4px);
   transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
 }
@@ -550,3 +550,29 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
   .period-picker .native-select select { min-width: 0; width: 100%; }
 }
 .goal-hint { grid-column: 1 / -1; margin: 4px 0 0; color: var(--faint); font-size: 0.74rem; line-height: 1.45; }
+
+/* ===== Estoque das peças ativas (página de custos) ===== */
+.stock-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+.stock-facts > div { display: grid; gap: 4px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.stock-facts span { color: var(--faint); font-size: 0.72rem; }
+.stock-facts b { font-size: 1.25rem; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.good-text { color: var(--success); }
+.bad-text { color: var(--danger); }
+.faint { color: var(--faint); }
+.stock-table { min-width: 920px; }
+.stock-table td { padding: 11px 16px; vertical-align: top; }
+.stock-table th { padding: 10px 16px; }
+.stock-table .rank-cell { color: var(--faint); width: 36px; font-variant-numeric: tabular-nums; }
+.stock-product { min-width: 320px; }
+.stock-name { color: var(--ink); font-weight: 650; text-decoration: none; border-bottom: 1px dashed var(--line-strong); }
+.stock-name:hover { color: var(--primary); border-bottom-color: var(--primary); }
+.stock-product .sub { color: var(--faint); font-size: 0.72rem; }
+.stock-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.stock-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 7px; background: var(--success-soft); color: var(--success); font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
+.stock-chip b { color: var(--ink); font-weight: 760; }
+.stock-chip.zero { background: transparent; border: 1px dashed var(--line-strong); color: var(--faint); text-decoration: line-through; }
+.stock-qty { font-weight: 760; font-size: 0.95rem; }
+.th-info { display: inline-flex; align-items: center; gap: 6px; }
+.th-info .info-btn { width: 18px; height: 18px; font-size: 0.68rem; }
+.stock-caption { margin-top: 14px; }
+@media (max-width: 760px) { .stock-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

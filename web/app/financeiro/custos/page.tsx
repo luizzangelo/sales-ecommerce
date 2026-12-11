@@ -4,9 +4,10 @@ import { Suspense } from 'react';
 import { io } from 'next/cache';
 import { Masthead } from '@/components/Masthead';
 import { CustosPecasTabela } from '@/components/CustosPecasTabela';
+import { EstoqueTabela } from '@/components/EstoqueTabela';
 import { PremissasEditor } from '@/components/FinanceiroEditores';
-import { getFinanceiroData } from '@/lib/financeiro-data';
-import { calcularCustos, type Custos } from '@/lib/financeiro';
+import { getEstoque, getFinanceiroData } from '@/lib/financeiro-data';
+import { calcularCustos, calcularEstoque, type Custos, type Estoque } from '@/lib/financeiro';
 import { inteiro, moeda, pct } from '@/lib/format';
 import { nomeMes, rotuloMesCurto } from '@/lib/metrics';
 import { numeroBR } from '@/lib/numero';
@@ -45,8 +46,17 @@ async function Conteudo({ searchParams }: Props) {
   const mesParam = typeof sp.mes === 'string' ? sp.mes : undefined;
 
   let c: Custos | null = null;
+  let estoque: Estoque | null = null;
   try {
-    c = calcularCustos(await getFinanceiroData(), mesParam);
+    const [dados, pecas] = await Promise.all([
+      getFinanceiroData(),
+      getEstoque().catch((e) => {
+        console.error('[estoque]', e);
+        return null;
+      }),
+    ]);
+    c = calcularCustos(dados, mesParam);
+    if (pecas) estoque = calcularEstoque(dados, pecas, c.mes);
   } catch (e) {
     console.error(e);
   }
@@ -162,6 +172,16 @@ async function Conteudo({ searchParams }: Props) {
           }))}
           contagens={c.contagens}
         />
+      </section>
+
+      <section className="section">
+        {estoque ? (
+          <EstoqueTabela estoque={estoque} />
+        ) : (
+          <article className="card">
+            <p className="caption">Não foi possível carregar o estoque agora. Recarregue a página em instantes.</p>
+          </article>
+        )}
       </section>
     </>
   );

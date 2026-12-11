@@ -92,6 +92,23 @@ CREATE TABLE IF NOT EXISTS fin_custo_peca (
     custo             NUMERIC NOT NULL,
     atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Estoque de cada cor/tamanho (ou da própria peça, quando ela não tem variação)
+CREATE TABLE IF NOT EXISTS li_estoque (
+    id                BIGINT PRIMARY KEY,
+    produto_id        BIGINT NOT NULL,
+    variacao          TEXT,
+    ordem             INT NOT NULL DEFAULT 0,
+    ativo             BOOLEAN NOT NULL,
+    quantidade        INT,
+    disponivel        INT,
+    reservado         INT,
+    atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Nome de cada opção de grade (ex.: Moss Green, U), para não consultar de novo
+CREATE TABLE IF NOT EXISTS li_variacao_nome (
+    uri               TEXT PRIMARY KEY,
+    nome              TEXT NOT NULL
+);
 -- Só o painel e o pipeline leem (conexão direta ao Postgres, dono das tabelas).
 -- RLS ligado e sem políticas fecha o acesso pela API pública do Supabase
 ALTER TABLE li_raw_pedido ENABLE ROW LEVEL SECURITY;
@@ -103,6 +120,8 @@ ALTER TABLE meta_ads_diario ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_config ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_custo_fixo ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fin_custo_peca ENABLE ROW LEVEL SECURITY;
+ALTER TABLE li_estoque ENABLE ROW LEVEL SECURITY;
+ALTER TABLE li_variacao_nome ENABLE ROW LEVEL SECURITY;
 """
 
 
@@ -375,10 +394,8 @@ def produtos_para_planilha(api):
             cid = id_from_uri(categorias[cid]['categoria_pai'])
         return categorias.get(cid, {}).get('nome')
 
-    estoque = {
-        id_from_uri(e.get('produto')): e.get('quantidade')
-        for e in api.paginate('/produto_estoque/')
-    }
+    estoques = {id_from_uri(e.get('produto')): e for e in api.paginate('/produto_estoque/')}
+    estoque = {pid: e.get('quantidade') for pid, e in estoques.items()}
     produtos = [p for p in api.paginate('/produto/') if not p.get('removido')]
 
     sku_por_id = {p['id']: p.get('sku') for p in produtos}
@@ -404,7 +421,76 @@ def produtos_para_planilha(api):
             'categoria-nome-nivel-1': nome_raiz(cats[0]) if cats else None,
         })
     df = pd.DataFrame(linhas)
-    return df.sort_values('id').reset_index(drop=True), produtos
+    return df.sort_values('id').reset_index(drop=True), produtos, estoques
+
+
+def _nomes_variacoes(api, engine, uris):
+    """Nome de cada opção de grade (cor, tamanho). Guarda no banco para só
+    consultar a API quando aparece uma opção nova."""
+    with engine.connect() as conn:
+        nomes = dict(conn.execute(text('SELECT uri, nome FROM li_variacao_nome')).fetchall())
+    faltando = sorted(u for u in uris if u not in nomes)
+    novos = []
+    for uri, r in zip(faltando, api.get_many([u.replace('/api/v1', '', 1) for u in faltando])):
+        if (r.get('nome') or '').strip():
+            novos.append({'uri': uri, 'nome': r['nome'].strip()})
+    if novos:
+        with engine.begin() as conn:
+            conn.execute(
+                text('INSERT INTO li_variacao_nome (uri, nome) VALUES (:uri, :nome) '
+                     'ON CONFLICT (uri) DO UPDATE SET nome = EXCLUDED.nome'),
+                novos,
+            )
+        nomes.update({n['uri']: n['nome'] for n in novos})
+    return nomes
+
+
+def salvar_estoque(api, engine, produtos, estoques):
+    """Estoque de cada cor/tamanho das peças, para a tabela de estoque do painel.
+    Na Loja Integrada o estoque fica nas variações; a peça com variação tem 0."""
+    por_id = {p['id']: p for p in produtos}
+    linhas = []
+    for p in produtos:
+        if p.get('tipo') == 'atributo_opcao' or not (p.get('nome') or '').strip():
+            continue
+        filhos = [por_id.get(id_from_uri(f)) for f in p.get('filhos') or []] if p.get('tipo') == 'atributo' else [p]
+        for ordem, f in enumerate(x for x in filhos if x):
+            e = estoques.get(f['id'], {})
+            linhas.append({
+                'id': f['id'],
+                'produto_id': p['id'],
+                'ordem': ordem,
+                'ativo': bool(f.get('ativo')),
+                'quantidade': e.get('quantidade'),
+                'disponivel': e.get('quantidade_disponivel', e.get('quantidade')),
+                'reservado': e.get('quantidade_reservada'),
+                'uris': (f.get('variacoes') or []) if f is not p else [],
+                'sku': f.get('sku') or '',
+            })
+
+    # Só busca nomes das variações ativas de peças ativas (as que aparecem no painel)
+    ativos = {p['id'] for p in produtos if p.get('ativo')}
+    uris = {u for l in linhas if l['ativo'] and l['produto_id'] in ativos for u in l['uris']}
+    nomes = _nomes_variacoes(api, engine, uris)
+    for l in linhas:
+        partes = [nomes[u] for u in l.pop('uris') if u in nomes]
+        sku = l.pop('sku')
+        l['variacao'] = ' · '.join(partes) or (None if l['id'] == l['produto_id'] else sku)
+
+    with engine.begin() as conn:
+        conn.execute(text('DELETE FROM li_estoque'))
+        if linhas:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO li_estoque (id, produto_id, variacao, ordem, ativo, quantidade, disponivel, reservado)
+                    VALUES (:id, :produto_id, :variacao, :ordem, :ativo, :quantidade, :disponivel, :reservado)
+                    ON CONFLICT (id) DO NOTHING
+                    """
+                ),
+                linhas,
+            )
+    return len(linhas)
 
 
 def salvar_produtos(engine, produtos):
@@ -457,8 +543,9 @@ def extrair(engine, completo=False):
     print(f'✅ {n_clientes} clientes novos/alterados')
 
     print('🔄 Lendo produtos, estoque e categorias')
-    df_produtos, produtos = produtos_para_planilha(api)
+    df_produtos, produtos, estoques = produtos_para_planilha(api)
     print(f'✅ {salvar_produtos(engine, produtos)} links de produtos atualizados')
+    print(f'✅ {salvar_estoque(api, engine, produtos, estoques)} itens de estoque (cores/tamanhos) atualizados')
 
     df_pedidos = pedidos_para_planilha(_carregar_raw(engine, 'li_raw_pedido'))
     df_clientes = clientes_para_planilha(_carregar_raw(engine, 'li_raw_cliente'))

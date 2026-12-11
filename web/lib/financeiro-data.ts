@@ -65,6 +65,41 @@ export type DadosFinanceiro = {
   links: Record<string, string>;
 };
 
+/** Uma peça ativa no site, com o estoque de cada cor/tamanho ativo. */
+export type PecaEstoque = {
+  id: number;
+  nome: string;
+  url: string | null;
+  variacoes: { nome: string | null; disponivel: number }[];
+};
+
+/** Estoque das peças ativas, lido da Loja Integrada na sincronização. */
+export async function getEstoque(): Promise<PecaEstoque[]> {
+  'use cache';
+  cacheLife('minutes');
+  cacheTag('vendas');
+
+  const rows = await sql<{ id: number; nome: string; url: string | null; variacao: string | null; disponivel: number | null }[]>`
+    SELECT p.id::float8 AS id, p.nome, p.url, e.variacao, e.disponivel
+    FROM public.li_produto p
+    LEFT JOIN public.li_estoque e ON e.produto_id = p.id AND e.ativo
+    WHERE p.ativo
+    ORDER BY p.id, e.ordem
+  `;
+  const pecas = new Map<number, PecaEstoque>();
+  for (const r of rows) {
+    let p = pecas.get(r.id);
+    if (!p) {
+      p = { id: r.id, nome: r.nome.trim(), url: r.url, variacoes: [] };
+      pecas.set(r.id, p);
+    }
+    if (r.disponivel != null || r.variacao != null) {
+      p.variacoes.push({ nome: r.variacao, disponivel: Math.max(0, r.disponivel ?? 0) });
+    }
+  }
+  return [...pecas.values()];
+}
+
 async function tentar<T>(fn: () => Promise<T>, padrao: T): Promise<T> {
   try {
     return await fn();
