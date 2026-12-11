@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { Suspense } from 'react';
 import { io } from 'next/cache';
 import { Masthead } from '@/components/Masthead';
@@ -12,14 +11,14 @@ import { inteiro, moeda, pct } from '@/lib/format';
 import { nomeMes, rotuloMesCurto } from '@/lib/metrics';
 import { numeroBR } from '@/lib/numero';
 
-export const metadata: Metadata = { title: 'Custos das peças · Usenanô' };
+export const metadata: Metadata = { title: 'Estoque · Usenanô' };
 
 type Props = { searchParams: Promise<{ [k: string]: string | string[] | undefined }> };
 
-export default function CustosPage({ searchParams }: Props) {
+export default function EstoquePage({ searchParams }: Props) {
   return (
     <div className="app-shell">
-      <Masthead destaque="Custos das peças" aba="financeiro" />
+      <Masthead destaque="Estoque" aba="estoque" />
       <main>
         <Suspense
           fallback={
@@ -70,7 +69,6 @@ async function Conteudo({ searchParams }: Props) {
     );
   }
 
-  const voltar = mesParam ? `/financeiro?mes=${c.mes}` : '/financeiro';
   const e = c.efeitoAjuste;
   const kpis = [
     { titulo: 'Peças para revisar', cor: 'var(--coral)', valor: inteiro(c.revisarN), nota: 'custo suspeito ou em branco' },
@@ -83,8 +81,7 @@ async function Conteudo({ searchParams }: Props) {
     <>
       <section className="page-hero">
         <div>
-          <Link href={voltar} className="back-link">← Financeiro &amp; Marketing</Link>
-          <p className="eyebrow" style={{ marginTop: 8 }}>
+          <p className="eyebrow">
             {rotuloMesCurto(c.inicio)} a {rotuloMesCurto(c.mes)} · {inteiro(c.totalProdutos)} produtos vendidos
           </p>
           <h2>

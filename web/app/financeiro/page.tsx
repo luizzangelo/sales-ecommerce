@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { Suspense, type ReactNode } from 'react';
 import { io } from 'next/cache';
 import { Info } from '@/components/Info';
@@ -72,7 +71,6 @@ async function Conteudo({ searchParams }: Props) {
   const ehMes = per.tipo === 'mes';
   const oPeriodo = ehMes ? 'o mês' : 'o período';
   const temVendas = f.atual.n > 0;
-  const qs = f.mes === f.hoje.slice(0, 7) ? '' : `?mes=${f.mes}`;
 
   return (
     <>
@@ -328,9 +326,6 @@ async function Conteudo({ searchParams }: Props) {
             <p className="eyebrow">Configuração</p>
             <h2 id="t-config">Custos e premissas</h2>
           </div>
-          <Link className="soft-btn" href={`/financeiro/custos${qs}`}>
-            Revisar custos das peças →
-          </Link>
         </div>
         <div className="chart-grid">
           <article className="card">
