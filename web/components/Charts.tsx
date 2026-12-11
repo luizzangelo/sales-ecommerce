@@ -33,7 +33,7 @@ const fmtCurto = (f: Formato, v: number) =>
 
 export const PALETA = ['#5f7bea', '#8b68df', '#22a77c', '#d69027', '#db6c66', '#2a9dbb', '#9aa3b5'];
 
-type Ponto = { rotulo: string; valor: number; destaque?: boolean; cor?: string };
+type Ponto = { rotulo: string; valor: number; destaque?: boolean; cor?: string; /** Texto do tooltip (padrão: rotulo) */ dica?: string };
 type Linha = { valor: number; cor: string; tracejada?: boolean };
 
 export function MonthlyBars({
@@ -71,7 +71,7 @@ export function MonthlyBars({
           content={({ active, payload }) =>
             active && payload?.length ? (
               <div className="chart-tooltip">
-                <span>{(payload[0].payload as Ponto).rotulo}</span>
+                <span>{(payload[0].payload as Ponto).dica ?? (payload[0].payload as Ponto).rotulo}</span>
                 <strong>{fmt(formato, Number(payload[0].value))}</strong>
               </div>
             ) : null

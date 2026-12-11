@@ -247,6 +247,35 @@ async function Conteudo({ searchParams }: Props) {
         </div>
       </section>
 
+      <section className="section" aria-labelledby="t-novas">
+        <div className="section-title-row">
+          <div>
+            <p className="eyebrow">Aquisição</p>
+            <h2 id="t-novas">
+              Clientes novas {dePeriodo(per)}
+            </h2>
+          </div>
+          <span className="caption">
+            {f.novasPor === 'dia' ? 'Por dia' : 'Por mês'} · quem comprou pela 1ª vez na loja (anúncio e orgânico)
+          </span>
+        </div>
+        <div className="chart-grid">
+          <article className="card span-3">
+            <CardHeading
+              cor="#2a9dbb"
+              titulo={f.novasPor === 'dia' ? 'Clientes novas por dia' : 'Clientes novas por mês'}
+              nota={`Total: ${inteiro(f.novasTotal)} · ${nomeCurto(f.anterior)}: ${inteiro(f.novasAntes)} · média: ${numeroBR(
+                f.novasSerie.length ? f.novasTotal / f.novasSerie.length : 0,
+                1,
+              )} por ${f.novasPor === 'dia' ? 'dia' : 'mês'}`}
+            />
+            <div className="chart-wrap short">
+              <MonthlyBars id="novas" cor="#2a9dbb" formato="inteiro" dados={f.novasSerie} />
+            </div>
+          </article>
+        </div>
+      </section>
+
       <section className="section" aria-labelledby="t-ltv">
         <div className="section-title-row">
           <div>

@@ -101,6 +101,8 @@ function somar(ls: Linha[]): Linha {
 /** CPA máximo para um lucro de `lucro`% sobre a venda. */
 const cpaPara = (mcPedido: number, ticket: number, lucro: number) => mcPedido - (ticket * lucro) / 100;
 
+const DIAS_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+
 function fimDoMes(mes: string, hoje: string) {
   if (mes === hoje.slice(0, 7)) return hoje;
   const [a, m] = mes.split('-').map(Number);
@@ -252,6 +254,21 @@ export function calcularFinanceiro(d: DadosFinanceiro, periodoParam?: string, pr
   });
   const semAnuncio = serie.filter((s) => !s.gasto).map((s) => s.rotulo);
 
+  // Clientes novas no período escolhido: por dia (mês) ou por mês (trimestre, semestre, ano)
+  const novasPorDia = new Map<string, number>();
+  for (const dia of primeiraCompra.values()) novasPorDia.set(dia, (novasPorDia.get(dia) ?? 0) + 1);
+  const novasPor: 'dia' | 'mes' = periodo.tipo === 'mes' ? 'dia' : 'mes';
+  const novasSerie =
+    novasPor === 'dia'
+      ? Array.from({ length: Number(fim.slice(8, 10)) }, (_, i) => {
+          const dia = `${mes}-${String(i + 1).padStart(2, '0')}`;
+          const semana = DIAS_SEMANA[new Date(`${dia}T12:00:00Z`).getUTCDay()];
+          return { rotulo: String(i + 1), dica: `${semana}, ${dia.slice(8, 10)}/${dia.slice(5, 7)}`, valor: novasPorDia.get(dia) ?? 0 };
+        })
+      : mesesAtuais.map((m) => ({ rotulo: rotuloMesCurto(m), dica: rotuloMesCurto(m), valor: novasPorMes.get(m) ?? 0 }));
+  const novasTotal = novasSerie.reduce((s, x) => s + x.valor, 0);
+  const novasAntes = anterior.meses.reduce((s, m) => s + (novasPorMes.get(m) ?? 0), 0);
+
   // Margem dos últimos 12 meses (base do LTV)
   const doze = new Set(serie.map((s) => s.mes));
   const soma12 = somar(pedidos.filter((o) => doze.has(o.mes)).map((o) => linhaDoPedido(o, p)));
@@ -331,6 +348,10 @@ export function calcularFinanceiro(d: DadosFinanceiro, periodoParam?: string, pr
     pedidosEmpate,
     serie,
     semAnuncio,
+    novasPor,
+    novasSerie,
+    novasTotal,
+    novasAntes,
     mcPct12,
     ltv,
     recompra,
