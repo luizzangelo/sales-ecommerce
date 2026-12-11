@@ -22,5 +22,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|icon.svg).*)'],
+  // /api/sync fica de fora: é chamado pelo agendador do Supabase
+  matcher: ['/((?!_next/static|_next/image|icon.svg|api/sync$).*)'],
 };

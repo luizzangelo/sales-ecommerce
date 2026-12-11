@@ -196,7 +196,7 @@ export function EstoqueTabela({ estoque }: { estoque: Estoque }) {
         </table>
       </div>
       <p className="caption stock-caption">
-        Só peças e cores/tamanhos ativos no site. O estoque é lido da Loja Integrada a cada sincronização (a cada 3 horas).
+        Só peças e cores/tamanhos ativos no site. O estoque é lido da Loja Integrada a cada sincronização (a cada 30 minutos).
         Cores/tamanhos riscados estão esgotados.
       </p>
     </article>

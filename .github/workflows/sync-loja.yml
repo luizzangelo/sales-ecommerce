@@ -2,7 +2,8 @@ name: Sincronizar Loja Integrada
 
 on:
   schedule:
-    # A cada 3 horas (horário UTC). Também mantém o Supabase ativo.
+    # Reserva: o disparo principal é o pg_cron do Supabase a cada 30 minutos
+    # (via /api/sync do painel), porque o agendamento do GitHub atrasa ou pula.
     - cron: '17 */3 * * *'
   # Botão "Atualizar dados" do painel e botão manual no GitHub
   workflow_dispatch:

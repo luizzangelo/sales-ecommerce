@@ -2,39 +2,23 @@
 
 import { updateTag } from 'next/cache';
 import { sql } from '@/lib/db';
-
-const REPO = process.env.GITHUB_REPO ?? 'luizzangelo/sales-ecommerce';
-const WORKFLOW = process.env.GITHUB_WORKFLOW ?? 'sync-loja.yml';
+import { dispararWorkflow } from '@/lib/github';
 
 export type SyncStatus = { status: string; inicio: string; fim: string | null } | null;
 
 /** Dispara o workflow do GitHub que busca os dados novos na Loja Integrada. */
 export async function dispararAtualizacao(): Promise<{ ok: boolean; mensagem: string; desde: string }> {
   const desde = new Date().toISOString();
-  const token = process.env.GITHUB_TOKEN;
-  if (!token) {
+  if (!process.env.GITHUB_TOKEN) {
     updateTag('vendas');
     return {
       ok: false,
-      mensagem: 'Painel recarregado. A busca na loja roda sozinha a cada 3 horas.',
+      mensagem: 'Painel recarregado. A busca na loja roda sozinha a cada 30 minutos.',
       desde,
     };
   }
 
-  const res = await fetch(
-    `https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-      },
-      body: JSON.stringify({ ref: 'main' }),
-      cache: 'no-store',
-    },
-  );
-
+  const res = await dispararWorkflow();
   if (!res.ok) {
     return { ok: false, mensagem: `Não foi possível iniciar a atualização (GitHub ${res.status}).`, desde };
   }
