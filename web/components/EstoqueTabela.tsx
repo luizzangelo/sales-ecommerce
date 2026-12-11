@@ -15,14 +15,23 @@ const SITUACAO: Record<SituacaoEstoque, { rotulo: string; classe: string }> = {
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 const int = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
 const dec = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+/** Minúsculas e sem acento, para a busca achar "macacao" em "Macacão". */
+const normalizar = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const foto = (caminho: string, tamanho: string) => `https://cdn.awsli.com.br/${tamanho}/${caminho}`;
 
 export function EstoqueTabela({ estoque }: { estoque: Estoque }) {
   const { linhas, contagens, unidades, diasRitmo: DIAS_RITMO } = estoque;
   const [filtro, setFiltro] = useState<Filtro>('todas');
-  const visiveis = useMemo(
-    () => linhas.map((l, i) => ({ ...l, pos: i + 1 })).filter((l) => filtro === 'todas' || l.situacao === filtro),
-    [linhas, filtro],
-  );
+  const [busca, setBusca] = useState('');
+  const buscando = busca.trim().length > 0;
+  const visiveis = useMemo(() => {
+    const termos = normalizar(busca).split(/\s+/).filter(Boolean);
+    return linhas.filter((l) => {
+      if (filtro !== 'todas' && l.situacao !== filtro) return false;
+      const nome = normalizar(l.nome);
+      return termos.every((t) => nome.includes(t));
+    });
+  }, [linhas, filtro, busca]);
 
   // Exemplo da conta com uma peça real, para a explicação da coluna "Dura"
   const exemplo = linhas.find((l) => l.dias != null);
@@ -58,11 +67,38 @@ export function EstoqueTabela({ estoque }: { estoque: Estoque }) {
         <div><span>Acabando</span><b className="warn-text">{int(contagens.acabando)}</b></div>
       </div>
 
+      <div className="stock-search">
+        <label className="search-field">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" /><path d="m13.2 13.2 3.8 3.8" /></svg>
+          <span className="sr-only">Buscar peça pelo nome</span>
+          <input
+            type="search"
+            value={busca}
+            onChange={(e) => {
+              setBusca(e.target.value);
+              if (filtro !== 'todas') setFiltro('todas');
+            }}
+            placeholder="Buscar peça pelo nome…"
+            autoComplete="off"
+          />
+          {busca && (
+            <button type="button" className="search-clear" onClick={() => setBusca('')} aria-label="Limpar busca">
+              ×
+            </button>
+          )}
+        </label>
+        {buscando && (
+          <span className="caption" role="status">
+            {visiveis.length === 1 ? '1 peça encontrada' : `${int(visiveis.length)} peças encontradas`}
+          </span>
+        )}
+      </div>
+
       <div className="table-scroll">
         <table className="data-table stock-table">
           <thead>
             <tr>
-              <th>#</th>
+              <th>Foto</th>
               <th>Peça e cores/tamanhos</th>
               <th className="num">Faturamento 12m</th>
               <th className="num">Vendidas {DIAS_RITMO}d</th>
@@ -100,7 +136,24 @@ export function EstoqueTabela({ estoque }: { estoque: Estoque }) {
               const comNome = l.variacoes.filter((v) => v.nome);
               return (
                 <tr key={l.id}>
-                  <td className="rank-cell">{l.pos}</td>
+                  <td className="thumb-cell">
+                    <a href={l.url} target="_blank" rel="noopener noreferrer" className="stock-thumb" tabIndex={-1} aria-hidden="true">
+                      {l.imagem ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={foto(l.imagem, '210x210')}
+                          srcSet={`${foto(l.imagem, '210x210')} 1x, ${foto(l.imagem, '380x380')} 2x`}
+                          alt=""
+                          width={72}
+                          height={90}
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      ) : (
+                        <span>sem foto</span>
+                      )}
+                    </a>
+                  </td>
                   <td className="stock-product">
                     <div>
                       <a href={l.url} target="_blank" rel="noopener noreferrer" className="stock-name">
@@ -134,7 +187,9 @@ export function EstoqueTabela({ estoque }: { estoque: Estoque }) {
             })}
             {!visiveis.length && (
               <tr>
-                <td colSpan={7} className="empty-row">Nenhuma peça neste filtro.</td>
+                <td colSpan={7} className="empty-row">
+                  {buscando ? `Nenhuma peça ativa com "${busca.trim()}" no nome.` : 'Nenhuma peça neste filtro.'}
+                </td>
               </tr>
             )}
           </tbody>

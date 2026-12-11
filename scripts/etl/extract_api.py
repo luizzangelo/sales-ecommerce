@@ -93,6 +93,8 @@ CREATE TABLE IF NOT EXISTS fin_custo_peca (
     custo             NUMERIC NOT NULL,
     atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Foto principal da peça (caminho no CDN da Loja Integrada)
+ALTER TABLE li_produto ADD COLUMN IF NOT EXISTS imagem TEXT;
 -- Estoque de cada cor/tamanho (ou da própria peça, quando ela não tem variação)
 CREATE TABLE IF NOT EXISTS li_estoque (
     id                BIGINT PRIMARY KEY,
@@ -500,6 +502,26 @@ def salvar_estoque(api, engine, produtos, estoques):
     return len(linhas)
 
 
+def salvar_imagens(api, engine):
+    """Foto principal de cada peça, para a tabela de estoque do painel."""
+    melhor = {}
+    for im in api.paginate('/produto_imagem/'):
+        pid = id_from_uri(im.get('produto'))
+        if not pid or not im.get('caminho'):
+            continue
+        chave = (0 if im.get('principal') else 1, im.get('posicao') or 0)
+        if pid not in melhor or chave < melhor[pid][0]:
+            melhor[pid] = (chave, im['caminho'])
+    if not melhor:
+        return 0
+    with engine.begin() as conn:
+        conn.execute(
+            text('UPDATE li_produto SET imagem = :imagem WHERE id = :id AND imagem IS DISTINCT FROM :imagem'),
+            [{'id': pid, 'imagem': cam} for pid, (_, cam) in melhor.items()],
+        )
+    return len(melhor)
+
+
 def salvar_produtos(engine, produtos):
     """Guarda nome e link de cada produto principal (as variações não têm nome),
     para o painel abrir a peça no site."""
@@ -553,6 +575,7 @@ def extrair(engine, completo=False):
     df_produtos, produtos, estoques = produtos_para_planilha(api)
     print(f'✅ {salvar_produtos(engine, produtos)} links de produtos atualizados')
     print(f'✅ {salvar_estoque(api, engine, produtos, estoques)} itens de estoque (cores/tamanhos) atualizados')
+    print(f'✅ {salvar_imagens(api, engine)} fotos de produtos atualizadas')
 
     df_pedidos = pedidos_para_planilha(_carregar_raw(engine, 'li_raw_pedido'))
     df_clientes = clientes_para_planilha(_carregar_raw(engine, 'li_raw_cliente'))

@@ -70,6 +70,8 @@ export type PecaEstoque = {
   id: number;
   nome: string;
   url: string | null;
+  /** Caminho da foto principal no CDN da Loja Integrada */
+  imagem: string | null;
   variacoes: { nome: string | null; disponivel: number }[];
 };
 
@@ -79,8 +81,10 @@ export async function getEstoque(): Promise<PecaEstoque[]> {
   cacheLife('minutes');
   cacheTag('vendas');
 
-  const rows = await sql<{ id: number; nome: string; url: string | null; variacao: string | null; disponivel: number | null }[]>`
-    SELECT p.id::float8 AS id, p.nome, p.url, e.variacao, e.disponivel
+  const rows = await sql<
+    { id: number; nome: string; url: string | null; imagem: string | null; variacao: string | null; disponivel: number | null }[]
+  >`
+    SELECT p.id::float8 AS id, p.nome, p.url, p.imagem, e.variacao, e.disponivel
     FROM public.li_produto p
     LEFT JOIN public.li_estoque e ON e.produto_id = p.id AND e.ativo
     WHERE p.ativo
@@ -90,7 +94,7 @@ export async function getEstoque(): Promise<PecaEstoque[]> {
   for (const r of rows) {
     let p = pecas.get(r.id);
     if (!p) {
-      p = { id: r.id, nome: r.nome.trim(), url: r.url, variacoes: [] };
+      p = { id: r.id, nome: r.nome.trim(), url: r.url, imagem: r.imagem, variacoes: [] };
       pecas.set(r.id, p);
     }
     if (r.disponivel != null || r.variacao != null) {

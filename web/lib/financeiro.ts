@@ -522,6 +522,7 @@ export function calcularEstoque(d: DadosFinanceiro, pecas: PecaEstoque[], mes: s
         id: p.id,
         nome: p.nome,
         url: p.url ?? `https://www.usenano.com.br/buscar?q=${encodeURIComponent(p.nome)}`,
+        imagem: p.imagem,
         receita: v.receita,
         vendidas12: v.pecas,
         vendidas90: v.recentes,
