@@ -5,11 +5,14 @@ nenhuma mudança nas regras.
 
 Pedidos e clientes ficam guardados em JSON no Postgres (tabelas li_raw_*),
 para que cada execução busque na API só o que mudou desde a anterior.
-Produtos, estoque e categorias são lidos inteiros a cada execução.
+Produtos, estoque e categorias são lidos inteiros a cada execução, mas só o
+que mudou é gravado no banco.
 """
 
+import hashlib
 import json
 import os
+import re
 from datetime import timedelta
 
 import pandas as pd
@@ -118,6 +121,13 @@ CREATE TABLE IF NOT EXISTS painel_disparo (
     em                TIMESTAMPTZ NOT NULL DEFAULT now(),
     disparado         BOOLEAN
 );
+-- 'completa' (regrava tudo, 1x por dia) ou 'incremental' (só o que mudou)
+ALTER TABLE li_sync_log ADD COLUMN IF NOT EXISTS carga TEXT;
+-- Versão deste DDL já aplicada no banco (ver garantir_tabelas)
+CREATE TABLE IF NOT EXISTS li_schema_versao (
+    id                INT PRIMARY KEY,
+    versao            TEXT NOT NULL
+);
 -- Só o painel e o pipeline leem (conexão direta ao Postgres, dono das tabelas).
 -- RLS ligado e sem políticas fecha o acesso pela API pública do Supabase
 ALTER TABLE li_raw_pedido ENABLE ROW LEVEL SECURITY;
@@ -132,6 +142,7 @@ ALTER TABLE fin_custo_peca ENABLE ROW LEVEL SECURITY;
 ALTER TABLE li_estoque ENABLE ROW LEVEL SECURITY;
 ALTER TABLE painel_disparo ENABLE ROW LEVEL SECURITY;
 ALTER TABLE li_variacao_nome ENABLE ROW LEVEL SECURITY;
+ALTER TABLE li_schema_versao ENABLE ROW LEVEL SECURITY;
 """
 
 
@@ -140,10 +151,22 @@ ALTER TABLE li_variacao_nome ENABLE ROW LEVEL SECURITY;
 # ============================================================
 
 def garantir_tabelas(engine):
+    """Aplica o DDL só quando ele muda. Cada comando de estrutura faz a API do
+    Supabase recarregar o esquema inteiro, então repeti-los a cada
+    sincronização esgota o processamento do banco."""
+    versao = hashlib.md5(RAW_DDL.encode()).hexdigest()
     with engine.begin() as conn:
+        if conn.execute(text("SELECT to_regclass('public.li_schema_versao') IS NOT NULL")).scalar():
+            if conn.execute(text('SELECT versao FROM li_schema_versao WHERE id = 1')).scalar() == versao:
+                return
         for stmt in RAW_DDL.split(';'):
             if stmt.strip():
                 conn.execute(text(stmt))
+        conn.execute(
+            text('INSERT INTO li_schema_versao (id, versao) VALUES (1, :v) '
+                 'ON CONFLICT (id) DO UPDATE SET versao = EXCLUDED.versao'),
+            {'v': versao},
+        )
 
 
 def ultimo_sync_ok(engine):
@@ -152,6 +175,56 @@ def ultimo_sync_ok(engine):
             # 'sem_carga' também conta: os dados brutos foram sincronizados
             text("SELECT max(inicio) FROM li_sync_log WHERE status IN ('ok', 'sem_carga')")
         ).scalar()
+
+
+def ultima_carga_ok(engine):
+    """Início da última sincronização que chegou até as tabelas do painel.
+    Só depois dela há dados brutos por carregar, mesmo que uma execução no
+    meio do caminho tenha falhado."""
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT max(inicio) FROM li_sync_log WHERE status = 'ok'")).scalar()
+
+
+def _igual(a, b):
+    if a == b:
+        return True
+    if a is None or b is None:
+        return False
+    try:
+        return float(a) == float(b)
+    except (TypeError, ValueError):
+        return False
+
+
+def gravar_diferencas(conn, tabela, chave, colunas, linhas, apagar=False, extra=''):
+    """Grava só as linhas novas ou alteradas (e, com `apagar`, remove as que
+    sumiram). Devolve quantas linhas foram gravadas e removidas."""
+    novas = {}
+    for l in linhas:
+        novas.setdefault(l[chave], l)
+    atuais = {
+        r[0]: r[1:]
+        for r in conn.execute(text(f"SELECT {chave}, {', '.join(colunas)} FROM {tabela}"))
+    }
+    sobrando = [k for k in atuais if k not in novas] if apagar else []
+    if sobrando:
+        conn.execute(text(f'DELETE FROM {tabela} WHERE {chave} = ANY(:ids)'), {'ids': sobrando})
+    mudou = [
+        {c: l[c] for c in (chave, *colunas)}
+        for k, l in novas.items()
+        if k not in atuais or not all(_igual(l[c], v) for c, v in zip(colunas, atuais[k]))
+    ]
+    if mudou:
+        conn.execute(
+            text(
+                f"INSERT INTO {tabela} ({chave}, {', '.join(colunas)}) "
+                f"VALUES (:{chave}, {', '.join(':' + c for c in colunas)}) "
+                f"ON CONFLICT ({chave}) DO UPDATE SET "
+                + ', '.join(f'{c} = EXCLUDED.{c}' for c in colunas) + extra
+            ),
+            mudou,
+        )
+    return len(mudou), len(sobrando)
 
 
 def _mods_existentes(engine, tabela, chave):
@@ -249,6 +322,41 @@ def sincronizar_clientes(api, engine, desde=None):
 def _carregar_raw(engine, tabela):
     with engine.connect() as conn:
         return [r[0] for r in conn.execute(text(f'SELECT payload FROM {tabela}'))]
+
+
+def _so_cpf(valores):
+    limpos = (re.sub(r'\D', '', str(v)) for v in valores if v)
+    return {c.zfill(11) for c in limpos if c}
+
+
+def _carregar_raw_alterado(engine, desde):
+    """Pedidos e clientes gravados desde a última carga, mais o que depende
+    deles: os outros pedidos e o cadastro dos mesmos CPFs, para o transform.py
+    chegar ao mesmo resultado da carga completa."""
+    with engine.connect() as conn:
+        pedidos = {r[0]: r[1] for r in conn.execute(
+            text('SELECT numero, payload FROM li_raw_pedido WHERE sincronizado_em >= :d'), {'d': desde})}
+        clientes = {r[0]: r[1] for r in conn.execute(
+            text('SELECT id, payload FROM li_raw_cliente WHERE sincronizado_em >= :d'), {'d': desde})}
+        n_pedidos, n_clientes = len(pedidos), len(clientes)
+
+        cpfs_pedidos = _so_cpf(
+            (p.get('endereco_entrega') or {}).get('cpf') or (p.get('cliente') or {}).get('cpf')
+            for p in pedidos.values()
+        )
+        cpfs = cpfs_pedidos | _so_cpf(c.get('cpf') for c in clientes.values())
+        if cpfs_pedidos:
+            pedidos.update((r[0], r[1]) for r in conn.execute(
+                text('SELECT numero, payload FROM li_raw_pedido WHERE numero IN '
+                     '(SELECT pedido_numero FROM fato_vendas WHERE cpf_cliente = ANY(:cpfs))'),
+                {'cpfs': sorted(cpfs_pedidos)}))
+        if cpfs:
+            clientes.update((r[0], r[1]) for r in conn.execute(
+                text(r"""SELECT id, payload FROM li_raw_cliente
+                         WHERE lpad(regexp_replace(payload->>'cpf', '\D', '', 'g'), 11, '0') = ANY(:cpfs)"""),
+                {'cpfs': sorted(cpfs)}))
+    print(f'   {n_pedidos} pedidos e {n_clientes} clientes alterados desde a última carga')
+    return list(pedidos.values()), list(clientes.values())
 
 
 # ============================================================
@@ -494,19 +602,11 @@ def salvar_estoque(api, engine, produtos, estoques):
             l['variacao'] = rotulo or (None if l['id'] == l['produto_id'] else sku)
 
     with engine.begin() as conn:
-        conn.execute(text('DELETE FROM li_estoque'))
-        if linhas:
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO li_estoque (id, produto_id, variacao, ordem, ativo, quantidade, disponivel, reservado)
-                    VALUES (:id, :produto_id, :variacao, :ordem, :ativo, :quantidade, :disponivel, :reservado)
-                    ON CONFLICT (id) DO NOTHING
-                    """
-                ),
-                linhas,
-            )
-    return len(linhas)
+        return gravar_diferencas(
+            conn, 'li_estoque', 'id',
+            ('produto_id', 'variacao', 'ordem', 'ativo', 'quantidade', 'disponivel', 'reservado'),
+            linhas, apagar=True, extra=', atualizado_em = now()',
+        )
 
 
 def salvar_imagens(api, engine):
@@ -522,11 +622,12 @@ def salvar_imagens(api, engine):
     if not melhor:
         return 0
     with engine.begin() as conn:
-        conn.execute(
-            text('UPDATE li_produto SET imagem = :imagem WHERE id = :id AND imagem IS DISTINCT FROM :imagem'),
-            [{'id': pid, 'imagem': cam} for pid, (_, cam) in melhor.items()],
-        )
-    return len(melhor)
+        atuais = dict(conn.execute(text('SELECT id, imagem FROM li_produto')).fetchall())
+        mudou = [{'id': pid, 'imagem': cam} for pid, (_, cam) in melhor.items()
+                 if pid in atuais and atuais[pid] != cam]
+        if mudou:
+            conn.execute(text('UPDATE li_produto SET imagem = :imagem WHERE id = :id'), mudou)
+    return len(mudou)
 
 
 def salvar_produtos(engine, produtos):
@@ -546,26 +647,35 @@ def salvar_produtos(engine, produtos):
     if not linhas:
         return 0
     with engine.begin() as conn:
-        conn.execute(
-            text(
-                """
-                INSERT INTO li_produto (id, nome, sku, url, ativo, atualizado_em)
-                VALUES (:id, :nome, :sku, :url, :ativo, now())
-                ON CONFLICT (id) DO UPDATE
-                   SET nome = EXCLUDED.nome, sku = EXCLUDED.sku, url = EXCLUDED.url,
-                       ativo = EXCLUDED.ativo, atualizado_em = now()
-                """
-            ),
-            linhas,
-        )
-    return len(linhas)
+        return gravar_diferencas(
+            conn, 'li_produto', 'id', ('nome', 'sku', 'url', 'ativo'),
+            linhas, extra=', atualizado_em = now()',
+        )[0]
 
 
 # ============================================================
 # EXECUÇÃO
 # ============================================================
 
-def extrair(engine, completo=False):
+def gerar_staging(engine, carga_completa=True):
+    """Pedidos e clientes para o transform.py: todos ou só os que mudaram
+    desde a última carga."""
+    if carga_completa:
+        pedidos, clientes = _carregar_raw(engine, 'li_raw_pedido'), _carregar_raw(engine, 'li_raw_cliente')
+    else:
+        pedidos, clientes = _carregar_raw_alterado(engine, ultima_carga_ok(engine))
+    # Sem nenhum registro, gera a planilha só com o cabeçalho
+    df_pedidos = pedidos_para_planilha(pedidos or [{}]).iloc[:len(pedidos)]
+    df_clientes = clientes_para_planilha(clientes or [{}]).iloc[:len(clientes)]
+
+    os.makedirs(STAGING_DIR, exist_ok=True)
+    df_pedidos.to_csv(f'{STAGING_DIR}/pedidos.csv', index=False)
+    df_clientes.to_csv(f'{STAGING_DIR}/clientes.csv', index=False)
+    print(f'✅ Staging ({"completo" if carga_completa else "incremental"}): '
+          f'{len(df_pedidos)} pedidos, {len(df_clientes)} clientes')
+
+
+def extrair(engine, completo=False, carga_completa=True):
     api = LojaIntegradaAPI()
     garantir_tabelas(engine)
 
@@ -581,22 +691,14 @@ def extrair(engine, completo=False):
     print('🔄 Lendo produtos, estoque e categorias')
     df_produtos, produtos, estoques = produtos_para_planilha(api)
     print(f'✅ {salvar_produtos(engine, produtos)} links de produtos atualizados')
-    print(f'✅ {salvar_estoque(api, engine, produtos, estoques)} itens de estoque (cores/tamanhos) atualizados')
+    gravados, removidos = salvar_estoque(api, engine, produtos, estoques)
+    print(f'✅ {gravados} itens de estoque (cores/tamanhos) atualizados, {removidos} removidos')
     print(f'✅ {salvar_imagens(api, engine)} fotos de produtos atualizadas')
 
-    df_pedidos = pedidos_para_planilha(_carregar_raw(engine, 'li_raw_pedido'))
-    df_clientes = clientes_para_planilha(_carregar_raw(engine, 'li_raw_cliente'))
-
     os.makedirs(STAGING_DIR, exist_ok=True)
-    df_pedidos.to_csv(f'{STAGING_DIR}/pedidos.csv', index=False)
-    df_clientes.to_csv(f'{STAGING_DIR}/clientes.csv', index=False)
     df_produtos.to_csv(f'{STAGING_DIR}/produtos.csv', index=False)
-
-    print(
-        f'✅ Staging gerado pela API: {len(df_pedidos)} pedidos, '
-        f'{len(df_clientes)} clientes, {len(df_produtos)} produtos '
-        f'({api.requests_made} requisições)'
-    )
+    gerar_staging(engine, carga_completa)
+    print(f'✅ {len(df_produtos)} produtos no staging ({api.requests_made} requisições)')
     return {
         'pedidos_atualizados': n_pedidos,
         'clientes_atualizados': n_clientes,

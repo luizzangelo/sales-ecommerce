@@ -10,8 +10,24 @@ import pandas as pd
 # 1. CARREGAR DADOS DO STAGING
 # ============================================================
 
-df_pedidos = pd.read_csv('data/staging/pedidos.csv')
-df_clientes = pd.read_csv('data/staging/clientes.csv')
+# Carga incremental: o staging só traz os pedidos e clientes que mudaram
+INCREMENTAL = os.getenv('CARGA') == 'incremental'
+
+# Lidos como texto para o tipo não depender de quais linhas vieram no arquivo
+# (CEP e número só com dígitos virariam número)
+TEXTO_PEDIDOS = [
+    'CLIENTE_EMAIL', 'PEDIDO_SITUACAO', 'PAGAMENTO_NOME', 'ENVIO_NOME',
+    'ENDERECO_ENTREGA_NOME', 'ENDERECO_ENTREGA_CPF', 'CLIENTE_TELEFONE_CELULAR',
+    'ENDERECO_ENTREGA_ENDERECO', 'ENDERECO_ENTREGA_NUMERO', 'ENDERECO_ENTREGA_BAIRRO',
+    'ENDERECO_ENTREGA_CIDADE', 'ENDERECO_ENTREGA_CEP', 'PEDIDO_DATA_CRIACAO', 'ITEMS_JSON',
+]
+TEXTO_CLIENTES = [
+    'email', 'nome', 'data-nascimento', 'cpf', 'telefone-celular', 'endereco',
+    'bairro', 'cidade', 'estado', 'cep', 'data-criacao',
+]
+
+df_pedidos = pd.read_csv('data/staging/pedidos.csv', dtype={c: str for c in TEXTO_PEDIDOS})
+df_clientes = pd.read_csv('data/staging/clientes.csv', dtype={c: str for c in TEXTO_CLIENTES})
 df_produtos = pd.read_csv('data/staging/produtos.csv')
 
 print('✅ Dados carregados do staging')
@@ -117,6 +133,35 @@ print(f'✅ Dimensão produto: {len(df_dim_produto)} registros')
 # 4. TRATAR FATO VENDAS
 # ============================================================
 
+COLUNAS_FATO = [
+    'pedido_numero',
+    'cpf_cliente',
+    'cliente_email',
+    'pedido_situacao',
+    'pagamento_nome',
+    'envio_nome',
+    'valor_subtotal',
+    'valor_envio',
+    'valor_desconto',
+    'valor_total',
+    'peso_real',
+    'data_criacao',
+    'endereco_entrega_nome',
+    'endereco_entrega_telefone_celular',
+    'endereco_entrega_logradouro',
+    'endereco_entrega_numero',
+    'endereco_entrega_bairro',
+    'endereco_entrega_cidade',
+    'endereco_entrega_cep',
+    'produto_id',
+    'produto_nome',
+    'produto_sku',
+    'quantidade',
+    'preco_venda',
+    'preco_promocional',
+    'preco_custo',
+]
+
 linhas = []
 
 for idx, row in df_pedidos.iterrows():
@@ -195,7 +240,11 @@ for idx, row in df_pedidos.iterrows():
 
 df_fato_vendas = pd.DataFrame(linhas)
 
-if df_fato_vendas.empty:
+if df_fato_vendas.empty and INCREMENTAL:
+    # Nenhum pedido mudou: segue só com as colunas
+    df_fato_vendas = pd.DataFrame(columns=COLUNAS_FATO)
+
+if df_fato_vendas.empty and not INCREMENTAL:
     raise ValueError(
         'Nenhum item de pedido foi processado. '
         'Verifique a coluna ITEMS_JSON.'
@@ -226,7 +275,7 @@ for col in cols_numericas:
             .astype(str)
             .str.strip()
             .str.replace(',', '.', regex=False)
-            .replace('nan', None)
+            .replace(['nan', 'None'], np.nan)
             .astype(float)
         )
 

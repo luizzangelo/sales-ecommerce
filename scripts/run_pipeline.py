@@ -23,7 +23,7 @@ sys.path.insert(0, str(ETL))
 
 load_dotenv(ROOT / '.env')
 
-from extract_api import PG_CONNECT_ARGS, extrair, garantir_tabelas  # noqa: E402
+from extract_api import PG_CONNECT_ARGS, extrair, garantir_tabelas, gerar_staging  # noqa: E402
 from extract_meta import sincronizar_meta  # noqa: E402
 
 # Os logs do GitHub Actions podem ser públicos: mascara CPFs (11 dígitos),
@@ -31,16 +31,38 @@ from extract_meta import sincronizar_meta  # noqa: E402
 _SENSIVEL = re.compile(r'\b\d{10,11}\b|[\w.+-]+@[\w-]+\.[\w.]+')
 
 
-def rodar(script):
+class ErroScript(RuntimeError):
+    def __init__(self, script, codigo):
+        super().__init__(f'{script} terminou com erro (código {codigo})')
+        self.codigo = codigo
+
+
+def rodar(script, carga):
     r = subprocess.run(
         [sys.executable, str(ETL / script)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, env={**os.environ, 'CARGA': carga},
     )
     for saida in (r.stdout, r.stderr):
         if saida:
             print(_SENSIVEL.sub('***', saida), end='')
     if r.returncode:
-        raise RuntimeError(f'{script} terminou com erro (código {r.returncode})')
+        raise ErroScript(script, r.returncode)
+
+
+def precisa_carga_completa(engine):
+    """Uma carga completa por dia, na primeira sincronização depois das 3h (de
+    Brasília), corrige qualquer diferença. As demais só gravam o que mudou."""
+    with engine.connect() as conn:
+        return conn.execute(text(
+            """
+            SELECT NOT EXISTS (
+                SELECT 1 FROM li_sync_log
+                WHERE status = 'ok' AND carga = 'completa'
+                  AND inicio >= (date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo' - interval '3 hours')
+                                 + interval '3 hours') AT TIME ZONE 'America/Sao_Paulo'
+            )
+            """
+        )).scalar()
 
 
 def main():
@@ -75,17 +97,29 @@ def main():
         ).scalar()
 
     try:
-        stats = extrair(engine, completo=args.completo)
+        completa = args.completo or args.sem_carga or precisa_carga_completa(engine)
+        stats = extrair(engine, completo=args.completo, carga_completa=completa)
         try:
             sincronizar_meta(engine, completo=args.completo)
         except Exception as e:  # a falha da Meta não impede a carga da loja
             print(f'⚠️  Meta Ads não atualizado: {e}')
-        rodar('transform.py')
+        carga = 'completa' if completa else 'incremental'
+        rodar('transform.py', carga)
         if not args.sem_carga:
-            rodar('load_to_db.py')
+            try:
+                rodar('load_to_db.py', carga)
+            except ErroScript as e:
+                if completa or e.codigo != 3:
+                    raise
+                print('🔁 Refazendo com a carga completa')
+                carga = 'completa'
+                gerar_staging(engine)
+                rodar('transform.py', carga)
+                rodar('load_to_db.py', carga)
         status, mensagem = ('ok' if not args.sem_carga else 'sem_carga'), None
     except Exception as e:  # registra a falha e propaga
         print(_SENSIVEL.sub('***', traceback.format_exc()))
+        carga = None
         stats, status, mensagem = {}, 'erro', _SENSIVEL.sub('***', str(e))[:2000]
 
     with engine.begin() as conn:
@@ -95,7 +129,7 @@ def main():
                 UPDATE li_sync_log
                    SET fim = now(), status = :status, mensagem = :mensagem,
                        pedidos_atualizados = :p, clientes_atualizados = :c,
-                       requisicoes = :r
+                       requisicoes = :r, carga = :carga
                  WHERE id = :id
                 """
             ),
@@ -105,6 +139,7 @@ def main():
                 'p': stats.get('pedidos_atualizados'),
                 'c': stats.get('clientes_atualizados'),
                 'r': stats.get('requisicoes'),
+                'carga': carga,
                 'id': log_id,
             },
         )

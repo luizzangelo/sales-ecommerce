@@ -80,6 +80,10 @@ def gravar(engine, linhas):
                    SET gasto = EXCLUDED.gasto, compras = EXCLUDED.compras,
                        valor_compras = EXCLUDED.valor_compras, impressoes = EXCLUDED.impressoes,
                        cliques = EXCLUDED.cliques, atualizado_em = now()
+                 WHERE (meta_ads_mensal.gasto, meta_ads_mensal.compras, meta_ads_mensal.valor_compras,
+                        meta_ads_mensal.impressoes, meta_ads_mensal.cliques)
+                       IS DISTINCT FROM (EXCLUDED.gasto, EXCLUDED.compras, EXCLUDED.valor_compras,
+                                         EXCLUDED.impressoes, EXCLUDED.cliques)
                 """
             ),
             linhas,
@@ -99,6 +103,8 @@ def gravar_dias(engine, linhas):
                 ON CONFLICT (dia) DO UPDATE
                    SET gasto = EXCLUDED.gasto, compras = EXCLUDED.compras,
                        valor_compras = EXCLUDED.valor_compras, atualizado_em = now()
+                 WHERE (meta_ads_diario.gasto, meta_ads_diario.compras, meta_ads_diario.valor_compras)
+                       IS DISTINCT FROM (EXCLUDED.gasto, EXCLUDED.compras, EXCLUDED.valor_compras)
                 """
             ),
             linhas,
