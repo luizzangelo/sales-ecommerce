@@ -222,15 +222,26 @@ def carregar_alterados(engine):
             registros(df_dim_produto),
         )
         if len(df_dim_cliente):
-            conn.execute(
-                text(
-                    f"INSERT INTO dim_cliente (cpf, {', '.join(colunas)}) "
-                    f"VALUES (:cpf, {', '.join(':' + c for c in colunas)}) "
-                    'ON CONFLICT (cpf) DO UPDATE SET '
-                    + ', '.join(f'{c} = EXCLUDED.{c}' for c in colunas)
-                ),
-                registros(df_dim_cliente),
-            )
+            # Em produção o CPF é número (sem os zeros do começo) e a tabela não
+            # tem chave: compara como número e separa quem já existe de quem é novo
+            clientes = [{**c, 'n': int(c['cpf'])} for c in registros(df_dim_cliente)]
+            existentes = {r[0] for r in conn.execute(
+                text('SELECT CAST(cpf AS BIGINT) FROM dim_cliente WHERE CAST(cpf AS BIGINT) = ANY(:n)'),
+                {'n': [c['n'] for c in clientes]})}
+            alterar = [c for c in clientes if c['n'] in existentes]
+            inserir = [c for c in clientes if c['n'] not in existentes]
+            if alterar:
+                conn.execute(
+                    text(f"UPDATE dim_cliente SET {', '.join(f'{c} = :{c}' for c in colunas)} "
+                         'WHERE CAST(cpf AS BIGINT) = :n'),
+                    alterar,
+                )
+            if inserir:
+                conn.execute(
+                    text(f"INSERT INTO dim_cliente (cpf, {', '.join(colunas)}) "
+                         f"VALUES (:cpf, {', '.join(':' + c for c in colunas)})"),
+                    inserir,
+                )
         if pedidos:
             conn.execute(text('DELETE FROM fato_vendas WHERE pedido_numero = ANY(:n)'), {'n': pedidos})
         if len(df_fato_vendas):

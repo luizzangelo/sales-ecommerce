@@ -214,15 +214,20 @@ def gravar_diferencas(conn, tabela, chave, colunas, linhas, apagar=False, extra=
         for k, l in novas.items()
         if k not in atuais or not all(_igual(l[c], v) for c, v in zip(colunas, atuais[k]))
     ]
-    if mudou:
+    # UPDATE + INSERT em vez de ON CONFLICT: dim_produto não tem chave em produção
+    alterar = [l for l in mudou if l[chave] in atuais]
+    inserir = [l for l in mudou if l[chave] not in atuais]
+    if alterar:
         conn.execute(
-            text(
-                f"INSERT INTO {tabela} ({chave}, {', '.join(colunas)}) "
-                f"VALUES (:{chave}, {', '.join(':' + c for c in colunas)}) "
-                f"ON CONFLICT ({chave}) DO UPDATE SET "
-                + ', '.join(f'{c} = EXCLUDED.{c}' for c in colunas) + extra
-            ),
-            mudou,
+            text(f"UPDATE {tabela} SET {', '.join(f'{c} = :{c}' for c in colunas)}{extra} "
+                 f'WHERE {chave} = :{chave}'),
+            alterar,
+        )
+    if inserir:
+        conn.execute(
+            text(f"INSERT INTO {tabela} ({chave}, {', '.join(colunas)}) "
+                 f"VALUES (:{chave}, {', '.join(':' + c for c in colunas)})"),
+            inserir,
         )
     return len(mudou), len(sobrando)
 
@@ -348,8 +353,8 @@ def _carregar_raw_alterado(engine, desde):
         if cpfs_pedidos:
             pedidos.update((r[0], r[1]) for r in conn.execute(
                 text('SELECT numero, payload FROM li_raw_pedido WHERE numero IN '
-                     '(SELECT pedido_numero FROM fato_vendas WHERE cpf_cliente = ANY(:cpfs))'),
-                {'cpfs': sorted(cpfs_pedidos)}))
+                     '(SELECT pedido_numero FROM fato_vendas WHERE CAST(cpf_cliente AS BIGINT) = ANY(:cpfs))'),
+                {'cpfs': sorted(int(c) for c in cpfs_pedidos)}))
         if cpfs:
             clientes.update((r[0], r[1]) for r in conn.execute(
                 text(r"""SELECT id, payload FROM li_raw_cliente
