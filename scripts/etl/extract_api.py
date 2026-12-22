@@ -123,6 +123,8 @@ CREATE TABLE IF NOT EXISTS painel_disparo (
 );
 -- 'completa' (regrava tudo, 1x por dia) ou 'incremental' (só o que mudou)
 ALTER TABLE li_sync_log ADD COLUMN IF NOT EXISTS carga TEXT;
+-- Preço de venda atual no site (promocional, se houver), só dos itens com estoque
+ALTER TABLE li_estoque ADD COLUMN IF NOT EXISTS preco NUMERIC;
 -- Versão deste DDL já aplicada no banco (ver garantir_tabelas)
 CREATE TABLE IF NOT EXISTS li_schema_versao (
     id                INT PRIMARY KEY,
@@ -568,6 +570,19 @@ def _nomes_variacoes(api, engine, uris):
     return nomes
 
 
+def _precos_de_venda(api, ids):
+    """Preço atual no site: o promocional, quando há, ou o cheio. Pede os itens
+    pelo id porque a listagem /produto_preco/ repete e pula itens entre páginas."""
+    lotes = [ids[i:i + 20] for i in range(0, len(ids), 20)]
+    precos = {}
+    for r in api.get_many([f"/produto_preco/set/{';'.join(map(str, lote))}/" for lote in lotes]):
+        for o in r.get('objects', []):
+            preco = float(o.get('promocional') or 0) or float(o.get('cheio') or 0)
+            if preco > 0:
+                precos[id_from_uri(o['produto'])] = preco
+    return precos
+
+
 def salvar_estoque(api, engine, produtos, estoques):
     """Estoque de cada cor/tamanho das peças, para a tabela de estoque do painel.
     Na Loja Integrada o estoque fica nas variações; a peça com variação tem 0."""
@@ -606,10 +621,24 @@ def salvar_estoque(api, engine, produtos, estoques):
             l.pop('uris')
             l['variacao'] = rotulo or (None if l['id'] == l['produto_id'] else sku)
 
+    colunas = ['produto_id', 'variacao', 'ordem', 'ativo', 'quantidade', 'disponivel', 'reservado']
+    com_estoque = [l for l in linhas
+                   if l['ativo'] and l['produto_id'] in ativos and (l['disponivel'] or 0) > 0]
+    try:
+        # Variação sem preço próprio usa o da peça
+        precos = _precos_de_venda(api, sorted({l[c] for l in com_estoque for c in ('id', 'produto_id')}))
+        for l in linhas:
+            l['preco'] = None
+        for l in com_estoque:
+            l['preco'] = precos.get(l['id']) or precos.get(l['produto_id'])
+        colunas.append('preco')
+    except Exception as e:
+        # O preço só alimenta o total do estoque: sem ele, mantém o da última vez
+        print(f'⚠️  Preços não atualizados: {type(e).__name__}')
+
     with engine.begin() as conn:
         return gravar_diferencas(
-            conn, 'li_estoque', 'id',
-            ('produto_id', 'variacao', 'ordem', 'ativo', 'quantidade', 'disponivel', 'reservado'),
+            conn, 'li_estoque', 'id', colunas,
             linhas, apagar=True, extra=', atualizado_em = now()',
         )
 
