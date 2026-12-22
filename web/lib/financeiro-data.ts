@@ -72,7 +72,8 @@ export type PecaEstoque = {
   url: string | null;
   /** Caminho da foto principal no CDN da Loja Integrada */
   imagem: string | null;
-  variacoes: { nome: string | null; disponivel: number }[];
+  /** `preco`: valor atual no site (promocional, se houver); null quando a loja não informa */
+  variacoes: { nome: string | null; disponivel: number; preco: number | null }[];
 };
 
 /** Estoque das peças ativas, lido da Loja Integrada na sincronização. */
@@ -82,9 +83,9 @@ export async function getEstoque(): Promise<PecaEstoque[]> {
   cacheTag('vendas');
 
   const rows = await sql<
-    { id: number; nome: string; url: string | null; imagem: string | null; variacao: string | null; disponivel: number | null }[]
+    { id: number; nome: string; url: string | null; imagem: string | null; variacao: string | null; disponivel: number | null; preco: number | null }[]
   >`
-    SELECT p.id::float8 AS id, p.nome, p.url, p.imagem, e.variacao, e.disponivel
+    SELECT p.id::float8 AS id, p.nome, p.url, p.imagem, e.variacao, e.disponivel, e.preco::float8 AS preco
     FROM public.li_produto p
     LEFT JOIN public.li_estoque e ON e.produto_id = p.id AND e.ativo
     WHERE p.ativo
@@ -98,7 +99,7 @@ export async function getEstoque(): Promise<PecaEstoque[]> {
       pecas.set(r.id, p);
     }
     if (r.disponivel != null || r.variacao != null) {
-      p.variacoes.push({ nome: r.variacao, disponivel: Math.max(0, r.disponivel ?? 0) });
+      p.variacoes.push({ nome: r.variacao, disponivel: Math.max(0, r.disponivel ?? 0), preco: r.preco });
     }
   }
   return [...pecas.values()];

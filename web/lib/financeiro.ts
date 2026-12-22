@@ -555,11 +555,15 @@ export function calcularEstoque(d: DadosFinanceiro, pecas: PecaEstoque[], mes: s
     })
     .sort((a, b) => b.receita - a.receita || b.estoque - a.estoque || a.nome.localeCompare(b.nome, 'pt-BR'));
 
+  const itens = pecas.flatMap((p) => p.variacoes);
   const conta = (s: SituacaoEstoque) => linhas.filter((l) => l.situacao === s).length;
   return {
     linhas,
     diasRitmo: DIAS_RITMO,
     unidades: linhas.reduce((s, l) => s + l.estoque, 0),
+    /** Faturamento se vender todo o estoque pelo preço atual do site */
+    valor: itens.reduce((s, x) => s + x.disponivel * (x.preco ?? 0), 0),
+    unidadesSemPreco: itens.reduce((s, x) => s + (x.preco == null ? x.disponivel : 0), 0),
     contagens: { todas: linhas.length, esgotada: conta('esgotada'), acabando: conta('acabando'), ok: conta('ok') },
   };
 }

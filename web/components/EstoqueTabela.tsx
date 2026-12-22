@@ -20,7 +20,7 @@ const normalizar = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g,
 const foto = (caminho: string, tamanho: string) => `https://cdn.awsli.com.br/${tamanho}/${caminho}`;
 
 export function EstoqueTabela({ estoque }: { estoque: Estoque }) {
-  const { linhas, contagens, unidades, diasRitmo: DIAS_RITMO } = estoque;
+  const { linhas, contagens, unidades, valor, unidadesSemPreco, diasRitmo: DIAS_RITMO } = estoque;
   const [filtro, setFiltro] = useState<Filtro>('todas');
   const [busca, setBusca] = useState('');
   const buscando = busca.trim().length > 0;
@@ -65,6 +65,7 @@ export function EstoqueTabela({ estoque }: { estoque: Estoque }) {
         <div><span>Unidades disponíveis</span><b className="good-text">{int(unidades)}</b></div>
         <div><span>Esgotadas</span><b className="bad-text">{int(contagens.esgotada)}</b></div>
         <div><span>Acabando</span><b className="warn-text">{int(contagens.acabando)}</b></div>
+        <div><span>Total em estoque</span><b>{brl(valor)}</b></div>
       </div>
 
       <div className="stock-search">
@@ -197,7 +198,9 @@ export function EstoqueTabela({ estoque }: { estoque: Estoque }) {
       </div>
       <p className="caption stock-caption">
         Só peças e cores/tamanhos ativos no site. O estoque é lido da Loja Integrada a cada sincronização (a cada 30 minutos).
-        Cores/tamanhos riscados estão esgotados.
+        Cores/tamanhos riscados estão esgotados. Total em estoque é quanto a loja fatura se vender todas as unidades
+        disponíveis pelo preço atual do site: o promocional, quando há, ou o cheio.
+        {unidadesSemPreco > 0 && ` ${int(unidadesSemPreco)} unidades sem preço na loja ficaram fora do total.`}
       </p>
     </article>
   );

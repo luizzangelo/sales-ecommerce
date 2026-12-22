@@ -552,7 +552,7 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
 .goal-hint { grid-column: 1 / -1; margin: 4px 0 0; color: var(--faint); font-size: 0.74rem; line-height: 1.45; }
 
 /* ===== Estoque das peças ativas (página de custos) ===== */
-.stock-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+.stock-facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
 .stock-facts > div { display: grid; gap: 4px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
 .stock-facts span { color: var(--faint); font-size: 0.72rem; }
 .stock-facts b { font-size: 1.25rem; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -575,7 +575,10 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
 .th-info { display: inline-flex; align-items: center; gap: 6px; }
 .th-info .info-btn { width: 18px; height: 18px; font-size: 0.68rem; }
 .stock-caption { margin-top: 14px; }
-@media (max-width: 760px) { .stock-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  .stock-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stock-facts > div:last-child { grid-column: 1 / -1; }
+}
 .stock-table .thumb-cell { width: 96px; padding-right: 4px; }
 .stock-thumb { display: block; width: 72px; height: 90px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: var(--surface-2); }
 .stock-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center top; transition: transform 0.2s ease; }
