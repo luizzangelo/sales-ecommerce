@@ -22,8 +22,8 @@ export type DiaGa4 = {
 
 export type Recorte = 'canal' | 'origem' | 'campanha' | 'entrada' | 'cidade' | 'pagina' | 'peca';
 
+/** Soma dos meses do período escolhido */
 export type LinhaRecorte = {
-  mes: string;
   recorte: Recorte;
   valor: string;
   sessoes: number;
@@ -56,7 +56,7 @@ export type DadosAnalytics = {
   pedidos: Record<string, number>;
 };
 
-export async function getAnalyticsData(): Promise<DadosAnalytics> {
+export async function getAnalyticsData(meses: string[]): Promise<DadosAnalytics> {
   'use cache';
   cacheLife('minutes');
   cacheTag('vendas');
@@ -74,9 +74,10 @@ export async function getAnalyticsData(): Promise<DadosAnalytics> {
       FROM public.ga4_periodo
     `,
     sql<LinhaRecorte[]>`
-      SELECT mes, recorte, valor, sessoes, engajadas, segundos::float8 AS segundos, visualizacoes, usuarios,
-             carrinhos, compras, receita::float8 AS receita
-      FROM public.ga4_recorte_mensal
+      SELECT recorte, valor, sum(sessoes)::int AS sessoes, sum(engajadas)::int AS engajadas,
+             sum(segundos)::float8 AS segundos, sum(visualizacoes)::int AS visualizacoes, sum(usuarios)::int AS usuarios,
+             sum(carrinhos)::int AS carrinhos, sum(compras)::int AS compras, sum(receita)::float8 AS receita
+      FROM public.ga4_recorte_mensal WHERE mes IN ${sql(meses)} GROUP BY recorte, valor
     `,
     sql<{ dia: string; n: number }[]>`
       SELECT left(data_criacao::text, 10) AS dia, count(DISTINCT pedido_numero)::int AS n

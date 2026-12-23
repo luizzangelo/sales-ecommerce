@@ -37,9 +37,10 @@ declare global {
   var __sql: ReturnType<typeof postgres> | undefined;
 }
 
-// O pooler do Supabase (porta 6543) não aceita prepared statements.
+// O pooler do Supabase (porta 6543) não aceita prepared statements, nem duas
+// consultas ao mesmo tempo na mesma conexão (max_pipeline): a segunda fica sem resposta.
 export const sql =
   globalThis.__sql ??
-  postgres(url, { prepare: false, max: 3, idle_timeout: 20, connect_timeout: 15 });
+  postgres(url, { prepare: false, max: 3, max_pipeline: 1, idle_timeout: 20, connect_timeout: 15 });
 
 if (process.env.NODE_ENV !== 'production') globalThis.__sql = sql;

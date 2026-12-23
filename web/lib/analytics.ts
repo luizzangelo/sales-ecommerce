@@ -1,7 +1,7 @@
 import type { DadosAnalytics, DiaGa4, LinhaRecorte, Recorte } from './analytics-data';
 import { hojeSaoPaulo, rotuloMesCurto } from './metrics';
 import {
-  deslocarData, equivalentesDe, lerPeriodo, opcoesDoSeletor, periodoAnterior, tamanhoEmMeses,
+  deslocarData, equivalentesDe, opcoesDoSeletor, periodoAnterior, tamanhoEmMeses, type Periodo,
 } from './periodo';
 
 type Totais = Omit<DiaGa4, 'dia' | 'usuarios'>;
@@ -62,14 +62,14 @@ function nomeValor(recorte: Recorte, v: string) {
   return v;
 }
 
-export type LinhaTabela = Omit<LinhaRecorte, 'mes' | 'recorte' | 'valor'> & { nome: string };
+export type LinhaTabela = Omit<LinhaRecorte, 'recorte' | 'valor'> & { nome: string };
 
 type Ordem = 'sessoes' | 'visualizacoes' | 'usuarios';
 
-function agrupar(linhas: LinhaRecorte[], recorte: Recorte, meses: string[], ordem: Ordem, max: number) {
+function agrupar(linhas: LinhaRecorte[], recorte: Recorte, ordem: Ordem, max: number) {
   const mapa = new Map<string, LinhaTabela>();
   for (const l of linhas) {
-    if (l.recorte !== recorte || !meses.includes(l.mes)) continue;
+    if (l.recorte !== recorte) continue;
     const nome = nomeValor(recorte, l.valor);
     const a = mapa.get(nome) ?? {
       nome, sessoes: 0, engajadas: 0, segundos: 0, visualizacoes: 0, usuarios: 0, carrinhos: 0, compras: 0, receita: 0,
@@ -158,14 +158,14 @@ const CANAIS_PAGOS = /^(Paid |Cross-network|Display)/;
 
 export type PontoTrafego = Totais & { rotulo: string; dica: string; usuarios: number | null; falhou: boolean };
 
-export function calcularAnalytics(d: DadosAnalytics, periodoParam?: string) {
+/** `d.recortes` já vem somado para os meses de `periodo`. */
+export function calcularAnalytics(d: DadosAnalytics, periodo: Periodo) {
   const hoje = hojeSaoPaulo();
   const mesHoje = hoje.slice(0, 7);
   const comDados = d.dias.filter((x) => x.sessoes > 0);
   if (!comDados.length) return null;
   const primeiroMes = comDados[0].dia.slice(0, 7);
 
-  const periodo = lerPeriodo(periodoParam, mesHoje);
   const ehAtual = periodo.meses.includes(mesHoje);
   const anterior = periodoAnterior(periodo);
   const fim = ehAtual ? hoje : periodo.fim;
@@ -224,10 +224,10 @@ export function calcularAnalytics(d: DadosAnalytics, periodoParam?: string) {
     return { mes, sessoes: t.sessoes, addCarrinho: t.addCarrinho, checkout: t.checkout, compras: t.compras, receita: t.receita };
   });
 
-  const tab = (r: Recorte, ordem: Ordem = 'sessoes', max = 15) => agrupar(d.recortes, r, periodo.meses, ordem, max);
+  const tab = (r: Recorte, ordem: Ordem = 'sessoes', max = 15) => agrupar(d.recortes, r, ordem, max);
 
   const cidades = tab('cidade', 'usuarios', Infinity);
-  const canaisDoPeriodo = d.recortes.filter((l) => l.recorte === 'canal' && periodo.meses.includes(l.mes));
+  const canaisDoPeriodo = d.recortes.filter((l) => l.recorte === 'canal');
   const pagos = canaisDoPeriodo.filter((l) => CANAIS_PAGOS.test(l.valor));
   const total = (x: LinhaRecorte[]) => ({ sessoes: x.reduce((s, l) => s + l.sessoes, 0), compras: x.reduce((s, l) => s + l.compras, 0) });
 

@@ -8,8 +8,9 @@ import { Masthead } from '@/components/Masthead';
 import { getAnalyticsData } from '@/lib/analytics-data';
 import { calcularAnalytics, type Analytics } from '@/lib/analytics';
 import { dataBR, inteiro, moeda, pct } from '@/lib/format';
+import { hojeSaoPaulo } from '@/lib/metrics';
 import { numeroBR } from '@/lib/numero';
-import { aPeriodo, dePeriodo, nomeCurto } from '@/lib/periodo';
+import { aPeriodo, dePeriodo, lerPeriodo, nomeCurto } from '@/lib/periodo';
 
 export const metadata: Metadata = { title: 'Analytics · Usenanô' };
 
@@ -47,7 +48,8 @@ async function Conteudo({ searchParams }: Props) {
   let a: Analytics | null = null;
   let erro = false;
   try {
-    a = calcularAnalytics(await getAnalyticsData(), typeof sp.mes === 'string' ? sp.mes : undefined);
+    const periodo = lerPeriodo(typeof sp.mes === 'string' ? sp.mes : undefined, hojeSaoPaulo().slice(0, 7));
+    a = calcularAnalytics(await getAnalyticsData(periodo.meses), periodo);
   } catch (e) {
     console.error('[analytics]', e);
     erro = true;
