@@ -166,14 +166,17 @@ def buscar_periodos(api, desde, hoje):
     linhas = {c: {'chave': c, 'usuarios': 0, **dict.fromkeys(PESSOAS.values(), 0)} for c, _ in itens}
     for i in range(0, len(itens), 4):  # a API aceita 4 intervalos por consulta
         lote = [_intervalo(a, b, f'p{c}') for c, (a, b) in itens[i:i + 4]]
-        for r in api.relatorio(['dateRange'], ['totalUsers'], lote):
-            linhas[r['dateRange'][1:]]['usuarios'] = r['totalUsers']
+        # Com 2 ou mais intervalos o Google acrescenta a coluna dateRange sozinho;
+        # com um só, ela não vem (e pedi-la dá erro)
+        chave = lambda r: r.get('dateRange', lote[0]['name'])[1:]  # noqa: B023, E731
+        for r in api.relatorio([], ['totalUsers'], lote):
+            linhas[chave(r)]['usuarios'] = r['totalUsers']
         eventos = api.relatorio(
-            ['dateRange', 'eventName'], ['totalUsers'], lote,
+            ['eventName'], ['totalUsers'], lote,
             dimensionFilter={'filter': {'fieldName': 'eventName', 'inListFilter': {'values': list(PESSOAS)}}},
         )
         for r in eventos:
-            linhas[r['dateRange'][1:]][PESSOAS[r['eventName']]] = r['totalUsers']
+            linhas[chave(r)][PESSOAS[r['eventName']]] = r['totalUsers']
     return list(linhas.values())
 
 
