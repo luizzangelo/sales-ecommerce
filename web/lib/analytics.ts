@@ -44,6 +44,7 @@ const CANAIS: Record<string, string> = {
   'Cross-network': 'Performance Max (Google Ads)',
   Direct: 'Direto (digitou ou salvou o link)',
   Referral: 'Links em outros sites',
+  'AI Assistant': 'Assistentes de IA (ChatGPT e outros)',
   Email: 'E-mail',
   Display: 'Display',
   SMS: 'SMS',
