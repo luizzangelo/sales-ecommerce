@@ -24,6 +24,7 @@ sys.path.insert(0, str(ETL))
 load_dotenv(ROOT / '.env')
 
 from extract_api import PG_CONNECT_ARGS, extrair, garantir_tabelas, gerar_staging  # noqa: E402
+from extract_ga4 import sincronizar_ga4  # noqa: E402
 from extract_meta import sincronizar_meta  # noqa: E402
 
 # Os logs do GitHub Actions podem ser públicos: mascara CPFs (11 dígitos),
@@ -103,6 +104,10 @@ def main():
             sincronizar_meta(engine, completo=args.completo)
         except Exception as e:  # a falha da Meta não impede a carga da loja
             print(f'⚠️  Meta Ads não atualizado: {e}')
+        try:
+            sincronizar_ga4(engine, completo=args.completo)
+        except Exception as e:  # nem a do Google Analytics
+            print(f'⚠️  Google Analytics não atualizado: {e}')
         carga = 'completa' if completa else 'incremental'
         rodar('transform.py', carga)
         if not args.sem_carga:

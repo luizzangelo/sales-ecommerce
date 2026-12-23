@@ -125,6 +125,51 @@ CREATE TABLE IF NOT EXISTS painel_disparo (
 ALTER TABLE li_sync_log ADD COLUMN IF NOT EXISTS carga TEXT;
 -- Preço de venda atual no site (promocional, se houver), só dos itens com estoque
 ALTER TABLE li_estoque ADD COLUMN IF NOT EXISTS preco NUMERIC;
+-- Google Analytics 4 (extract_ga4.py)
+CREATE TABLE IF NOT EXISTS ga4_diario (
+    dia               DATE PRIMARY KEY,
+    sessoes           INT NOT NULL DEFAULT 0,
+    engajadas         INT NOT NULL DEFAULT 0,
+    usuarios          INT NOT NULL DEFAULT 0,
+    novos             INT NOT NULL DEFAULT 0,
+    segundos          BIGINT NOT NULL DEFAULT 0,
+    visualizacoes     INT NOT NULL DEFAULT 0,
+    ver_produto       INT NOT NULL DEFAULT 0,
+    add_carrinho      INT NOT NULL DEFAULT 0,
+    ver_carrinho      INT NOT NULL DEFAULT 0,
+    checkout          INT NOT NULL DEFAULT 0,
+    info_entrega      INT NOT NULL DEFAULT 0,
+    info_pagamento    INT NOT NULL DEFAULT 0,
+    compras           INT NOT NULL DEFAULT 0,
+    receita           NUMERIC NOT NULL DEFAULT 0,
+    atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Chave igual à do seletor do painel: 2026-11, 2026-T4, 2026-S2 ou 2026
+CREATE TABLE IF NOT EXISTS ga4_periodo (
+    chave             TEXT PRIMARY KEY,
+    usuarios          INT NOT NULL DEFAULT 0,
+    novos             INT NOT NULL DEFAULT 0,
+    pessoas_produto   INT NOT NULL DEFAULT 0,
+    pessoas_carrinho  INT NOT NULL DEFAULT 0,
+    pessoas_checkout  INT NOT NULL DEFAULT 0,
+    pessoas_compra    INT NOT NULL DEFAULT 0,
+    atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS ga4_recorte_mensal (
+    mes               CHAR(7) NOT NULL,
+    recorte           TEXT NOT NULL,
+    valor             TEXT NOT NULL,
+    sessoes           INT NOT NULL DEFAULT 0,
+    engajadas         INT NOT NULL DEFAULT 0,
+    segundos          BIGINT NOT NULL DEFAULT 0,
+    visualizacoes     INT NOT NULL DEFAULT 0,
+    usuarios          INT NOT NULL DEFAULT 0,
+    carrinhos         INT NOT NULL DEFAULT 0,
+    compras           INT NOT NULL DEFAULT 0,
+    receita           NUMERIC NOT NULL DEFAULT 0,
+    atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (mes, recorte, valor)
+);
 -- Versão deste DDL já aplicada no banco (ver garantir_tabelas)
 CREATE TABLE IF NOT EXISTS li_schema_versao (
     id                INT PRIMARY KEY,
@@ -145,6 +190,9 @@ ALTER TABLE li_estoque ENABLE ROW LEVEL SECURITY;
 ALTER TABLE painel_disparo ENABLE ROW LEVEL SECURITY;
 ALTER TABLE li_variacao_nome ENABLE ROW LEVEL SECURITY;
 ALTER TABLE li_schema_versao ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ga4_diario ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ga4_periodo ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ga4_recorte_mensal ENABLE ROW LEVEL SECURITY;
 """
 
 

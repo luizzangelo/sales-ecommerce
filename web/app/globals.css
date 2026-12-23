@@ -598,3 +598,28 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
   background: var(--surface-2); color: var(--muted); font-size: 1rem; line-height: 1; cursor: pointer;
 }
 .search-clear:hover { color: var(--ink); }
+
+/* Analytics */
+.ga-nome { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+.ga-curvas { display: flex; margin-bottom: 14px; }
+.ga-alta { max-height: 640px; overflow: auto; }
+.data-table.ga-pecas { min-width: 1290px; }
+.ga-pecas th { position: sticky; top: 0; z-index: 1; padding: 8px 6px; background: var(--surface); vertical-align: bottom; }
+.ga-pecas td { padding: 10px 8px; }
+.ga-pecas th:first-child, .ga-pecas td:first-child { padding-left: 20px; }
+.ga-pecas th button { all: unset; display: inline-block; max-width: 104px; white-space: normal; cursor: pointer; }
+.ga-pecas th button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+.data-table .cel-ok { background: var(--success-soft); color: var(--success); font-weight: 700; }
+.data-table .cel-warn { background: var(--warning-soft); color: var(--warning); font-weight: 700; }
+.data-table .cel-bad { background: var(--danger-soft); color: var(--danger); font-weight: 700; }
+@media (max-width: 760px) {
+  .ga-nome { min-width: 130px; max-width: 170px; white-space: normal; overflow-wrap: anywhere; }
+}
+@media (max-width: 460px) {
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; } /* quatro abas não cabem em uma linha no celular */
+  .kpi-grid.ga-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ga-kpis .kpi-card { padding: 14px; }
+  .ga-kpis .info { position: static; }
+  .ga-kpis .info-tip { top: 48px; left: 0; right: auto; width: calc(100vw - 48px); }
+  .ga-kpis .kpi-card:nth-child(even) .info-tip { left: auto; right: 0; }
+}

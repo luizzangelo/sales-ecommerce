@@ -16,6 +16,9 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write # login sem chave no Google (Workload Identity Federation)
     steps:
       - uses: actions/checkout@v5
 
@@ -28,6 +31,19 @@ jobs:
       - name: Instalar dependências
         run: pip install -r requirements-pipeline.txt
 
+      # Token de 1 hora, só de leitura do Google Analytics. Só este repositório
+      # consegue emitir. Se falhar, a carga da loja continua sem o Analytics.
+      - name: Entrar no Google Analytics
+        id: google
+        continue-on-error: true
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/331961522779/locations/global/workloadIdentityPools/github-dash/providers/github
+          service_account: dash-ga4-leitor@dash-usenano.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/analytics.readonly
+          create_credentials_file: false
+
       - name: API → transform.py → Supabase
         env:
           DB_SUPABASE_CONN_STRING: ${{ secrets.DB_SUPABASE_CONN_STRING }}
@@ -35,4 +51,5 @@ jobs:
           LI_CHAVE_APLICACAO: ${{ secrets.LI_CHAVE_APLICACAO }}
           LI_TOKEN_PERSONAL: ${{ secrets.LI_TOKEN_PERSONAL }}
           META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          GA4_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
         run: python scripts/run_pipeline.py

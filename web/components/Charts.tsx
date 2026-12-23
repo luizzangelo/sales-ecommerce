@@ -6,6 +6,8 @@ import {
   CartesianGrid,
   Cell,
   LabelList,
+  Line,
+  LineChart,
   Pie,
   PieChart,
   ReferenceLine,
@@ -180,5 +182,47 @@ export function Donut({
         ))}
       </ul>
     </div>
+  );
+}
+
+export type SerieAno = { ano: string; cor: string; destaque?: boolean };
+
+/** Uma linha por ano, de janeiro a dezembro. Mês sem dado fica vazio (null). */
+export function LinhasPorAno({ dados, series, formato, sufixo = '' }: {
+  dados: ({ rotulo: string; dica: string } & Record<string, string | number | null>)[];
+  series: SerieAno[];
+  formato: Formato;
+  sufixo?: string;
+}) {
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <LineChart data={dados} margin={{ top: 12, right: 14, left: 0, bottom: 0 }}>
+        <CartesianGrid vertical={false} strokeDasharray="3 4" />
+        <XAxis dataKey="rotulo" tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={6} tickMargin={8} />
+        <YAxis width={58} tickLine={false} axisLine={false} tickFormatter={(v: number) => `${compact.format(v)}${sufixo}`} />
+        <Tooltip
+          content={({ active, payload }) =>
+            active && payload?.length ? (
+              <div className="chart-tooltip">
+                <span>{String(payload[0].payload.dica)}</span>
+                {payload.map((p) => (
+                  <strong key={String(p.dataKey)}>{String(p.dataKey)}: {fmt(formato, Number(p.value))}{sufixo}</strong>
+                ))}
+              </div>
+            ) : null
+          }
+        />
+        {series.map((l) => (
+          <Line
+            key={l.ano}
+            dataKey={l.ano}
+            stroke={l.cor}
+            strokeWidth={l.destaque ? 3.5 : 2}
+            dot={{ r: l.destaque ? 4 : 3, fill: l.cor, strokeWidth: 0 }}
+            activeDot={{ r: 6 }}
+          />
+        ))}
+      </LineChart>
+    </ResponsiveContainer>
   );
 }
