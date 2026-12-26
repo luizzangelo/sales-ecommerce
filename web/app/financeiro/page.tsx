@@ -71,6 +71,8 @@ async function Conteudo({ searchParams }: Props) {
   const ehMes = per.tipo === 'mes';
   const oPeriodo = ehMes ? 'o mês' : 'o período';
   const temVendas = f.atual.n > 0;
+  const investido = f.serie.reduce((s, x) => s + x.gasto, 0);
+  const investidoSem = f.serie.reduce((s, x) => s + x.gastoSem, 0);
 
   return (
     <>
@@ -101,7 +103,7 @@ async function Conteudo({ searchParams }: Props) {
             <p className="eyebrow">Resumo {ehMes ? 'do mês' : 'do período'}</p>
             <h2 id="t-resumo">Anúncio e resultado</h2>
           </div>
-          <span className="caption">Comparado {aPeriodo(f.anterior)} · CPA e ROAS como a Meta informa</span>
+          <span className="caption">Comparado {aPeriodo(f.anterior)}{f.atual.gasto > f.atual.gastoSem && ' · anúncio com o imposto da Meta'}</span>
         </div>
         <Kpis f={f} />
       </section>
@@ -151,7 +153,7 @@ async function Conteudo({ searchParams }: Props) {
             <article className="card">
               <CardHeading cor="var(--mint)" titulo="Até quanto pagar por venda" nota="lucro sobre a venda" />
               <div className="table-scroll flush">
-                <table className="data-table compact">
+                <table className="data-table compact alvos-table">
                   <thead>
                     <tr><th>Cenário</th><th className="num">CPA máx.</th><th className="num">ROAS mín.</th></tr>
                   </thead>
@@ -163,8 +165,14 @@ async function Conteudo({ searchParams }: Props) {
                           &nbsp; {a.nome}
                           {a.seu && ' · seu alvo'}
                         </td>
-                        <td className="num"><b>{a.cpa > 0 ? rs(a.cpa) : '—'}</b></td>
-                        <td className="num"><b>{dec(a.roas)}</b></td>
+                        <td className="num">
+                          <b>{a.cpa > 0 ? rs(a.cpa) : '—'}</b>
+                          {f.fatorImposto > 1 && a.cpa > 0 && <small className="sem-imposto">no&nbsp;Gerenciador: {rs(a.cpa / f.fatorImposto)}</small>}
+                        </td>
+                        <td className="num">
+                          <b>{dec(a.roas)}</b>
+                          {f.fatorImposto > 1 && a.roas != null && <small className="sem-imposto">no&nbsp;Gerenciador: {dec(a.roas * f.fatorImposto)}</small>}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -203,7 +211,7 @@ async function Conteudo({ searchParams }: Props) {
             <CardHeading
               cor="var(--mint)"
               titulo="ROAS da Meta por mês"
-              nota={`linha cheia = empate (${dec(f.empateRoas)}) · tracejada = alvo de ${numeroBR(f.premissas.lucroDesejado, 0)}% (${dec(f.alvo.roas)})`}
+              nota={`com imposto · linha cheia = empate (${dec(f.empateRoas)}) · tracejada = alvo de ${numeroBR(f.premissas.lucroDesejado, 0)}% (${dec(f.alvo.roas)})`}
             />
             <div className="chart-wrap short">
               <MonthlyBars
@@ -213,6 +221,7 @@ async function Conteudo({ searchParams }: Props) {
                 dados={f.serie.map((s) => ({
                   rotulo: s.rotulo,
                   valor: s.roas ?? 0,
+                  semImposto: s.roasSem,
                   destaque: per.meses.includes(s.mes),
                   cor: s.roas == null ? '#9aa3b5' : f.empateRoas && s.roas < f.empateRoas ? '#db6c66' : f.alvo.roas && s.roas < f.alvo.roas ? '#d69027' : '#22a77c',
                 }))}
@@ -231,16 +240,28 @@ async function Conteudo({ searchParams }: Props) {
         </div>
         <div className="chart-grid two" style={{ marginTop: 14 }}>
           <article className="card">
-            <CardHeading cor="var(--blue)" titulo="Investimento por mês" nota={`Total no período: ${rs(f.serie.reduce((s, x) => s + x.gasto, 0))}`} />
+            <CardHeading cor="var(--blue)" titulo="Investimento por mês" nota={`Total: ${rs(investido)}${investido > investidoSem ? ` (sem imposto ${rs(investidoSem)})` : ''}`} />
             <div className="chart-wrap short">
-              <MonthlyBars id="inv" cor="#5f7bea" formato="moeda" dados={f.serie.map((s) => ({ rotulo: s.rotulo, valor: s.gasto, destaque: per.meses.includes(s.mes) }))} />
+              <MonthlyBars id="inv" cor="#5f7bea" corImposto="#b9c6ff" formato="moeda" dados={f.serie.map((s) => ({ rotulo: s.rotulo, valor: s.gasto, semImposto: s.gastoSem, destaque: per.meses.includes(s.mes) }))} />
             </div>
+            {investido > investidoSem && (
+              <div className="chart-legend">
+                <span><i style={{ background: '#5f7bea' }} /> gasto em anúncio</span>
+                <span><i style={{ background: '#b9c6ff' }} /> imposto da Meta</span>
+              </div>
+            )}
           </article>
           <article className="card">
-            <CardHeading cor="var(--violet)" titulo="Custo por cliente nova" nota="anúncio ÷ clientes que compraram pela 1ª vez (inclui orgânico)" />
+            <CardHeading cor="var(--violet)" titulo="Custo por cliente nova" nota="anúncio com imposto ÷ clientes que compraram pela 1ª vez (inclui orgânico)" />
             <div className="chart-wrap short">
-              <MonthlyBars id="cac" cor="#8b68df" formato="moeda" dados={f.serie.map((s) => ({ rotulo: s.rotulo, valor: s.cac ?? 0, destaque: per.meses.includes(s.mes) }))} />
+              <MonthlyBars id="cac" cor="#8b68df" corImposto="#d3c1ff" formato="moeda" dados={f.serie.map((s) => ({ rotulo: s.rotulo, valor: s.cac ?? 0, semImposto: s.cacSem, destaque: per.meses.includes(s.mes) }))} />
             </div>
+            {investido > investidoSem && (
+              <div className="chart-legend">
+                <span><i style={{ background: '#8b68df' }} /> sem imposto</span>
+                <span><i style={{ background: '#d3c1ff' }} /> imposto da Meta</span>
+              </div>
+            )}
           </article>
         </div>
       </section>
@@ -335,6 +356,10 @@ async function Conteudo({ searchParams }: Props) {
           <article className="card span-2">
             <CardHeading cor="var(--primary)" titulo="Premissas por venda" nota="mudou uma taxa? o painel recalcula tudo" />
             <PremissasEditor campos={CAMPOS} valores={f.premissas} comRegime />
+            <p className="hint">
+              Imposto da Meta: vale para os gastos de janeiro de 2026 em diante. São 12,15% (PIS/Cofins 9,25% + ISS 2,9%)
+              cobrados por dentro: R$ 100 de anúncio viram R$ 113,83.
+            </p>
           </article>
         </div>
       </section>
@@ -350,6 +375,7 @@ const CAMPOS: Campo[] = [
   { chave: 'motoboy', rotulo: 'Ajuda no motoboy', pre: 'R$', suf: 'por entrega' },
   { chave: 'freteGratis', rotulo: 'Frete grátis pago pela loja', pre: 'R$', suf: 'por pedido' },
   { chave: 'lucroDesejado', rotulo: 'Lucro desejado', suf: '% da venda', casas: 0 },
+  { chave: 'impostoMeta', rotulo: 'Imposto da Meta', suf: '% do gasto' },
 ];
 
 function corLucro(l: number) {
@@ -392,12 +418,15 @@ function Kpis({ f }: { f: Financeiro }) {
   const a = f.atual;
   const deltaGasto = f.ant.gasto ? ((a.gasto - f.ant.gasto) / f.ant.gasto) * 100 : null;
   const vendasMeta = a.compras ?? 0;
-  const cards: { id: string; titulo: string; cor: string; valor: string; chip: string; tipo: Chip; nota: string; info?: ReactNode }[] = [
+  // Só mostra a linha "sem imposto" quando houve imposto no período
+  const sem = (texto: string) => (a.gasto > a.gastoSem ? texto : null);
+  const cards: { id: string; titulo: string; cor: string; valor: string; sem?: string | null; chip: string; tipo: Chip; nota: string; info?: ReactNode }[] = [
     {
       id: 'gasto',
       titulo: 'Investimento na Meta',
       cor: 'var(--blue)',
       valor: rs(a.gasto),
+      sem: sem(rs(a.gastoSem)),
       chip: deltaGasto == null ? '—' : `${deltaGasto > 0 ? '▲' : deltaGasto < 0 ? '▼' : ''} ${pct(Math.abs(deltaGasto))}`,
       tipo: 'flat',
       nota: `antes: ${rs(f.ant.gasto)}`,
@@ -407,6 +436,7 @@ function Kpis({ f }: { f: Financeiro }) {
       titulo: 'Custo por venda (CPA)',
       cor: 'var(--violet)',
       valor: f.cpaMeta == null ? '—' : rs(f.cpaMeta),
+      sem: f.cpaMetaSem == null ? null : sem(rs(f.cpaMetaSem)),
       chip:
         f.cpaMeta == null ? (a.gasto ? 'Sem compras' : 'Sem anúncio')
           : f.lucroCpa! < 0 ? 'Prejuízo'
@@ -417,7 +447,7 @@ function Kpis({ f }: { f: Financeiro }) {
         <>
           <b>Responde: quanto custou, em anúncio, cada venda que veio da Meta?</b>
           <span>
-            Investimento ÷ vendas que o pixel da Meta registrou ({inteiro(vendasMeta)} {vendasMeta === 1 ? 'venda' : 'vendas'} no mês).
+            Investimento com imposto ÷ vendas que o pixel da Meta registrou ({inteiro(vendasMeta)} {vendasMeta === 1 ? 'venda' : 'vendas'} no mês).
           </span>
           <ul>
             <li>
@@ -436,6 +466,7 @@ function Kpis({ f }: { f: Financeiro }) {
       titulo: 'ROAS',
       cor: 'var(--mint)',
       valor: dec(f.roasMeta),
+      sem: f.roasMetaSem == null ? null : sem(dec(f.roasMetaSem)),
       chip:
         f.roasMeta == null ? 'Sem anúncio'
           : f.alvo.roas && f.roasMeta >= f.alvo.roas ? 'Acima do alvo'
@@ -453,6 +484,7 @@ function Kpis({ f }: { f: Financeiro }) {
       titulo: f.ehAtual ? 'Lucro estimado até agora' : f.periodo.tipo === 'mes' ? 'Lucro estimado do mês' : 'Lucro estimado do período',
       cor: 'var(--amber)',
       valor: rs(a.lucro),
+      sem: sem(rs(a.lucroSem)),
       chip: a.s.receita ? `${pct((a.lucro / a.s.receita) * 100)} da receita` : '—',
       tipo: a.lucro >= 0 ? 'up' : 'down',
       nota: `antes: ${rs(f.ant.lucro)}`,
@@ -460,7 +492,7 @@ function Kpis({ f }: { f: Financeiro }) {
         <>
           <b>Responde: quanto sobrou no mês depois de pagar tudo?</b>
           <span>
-            Margem de todos os pedidos − anúncio − custos fixos{f.ehAtual ? ` ${f.periodo.tipo === 'mes' ? 'do mês inteiro' : 'de cada mês até agora'}` : ''}.
+            Margem de todos os pedidos − anúncio com imposto − custos fixos{f.ehAtual ? ` ${f.periodo.tipo === 'mes' ? 'do mês inteiro' : 'de cada mês até agora'}` : ''}.
           </span>
           <ul>
             <li><b>% da receita:</b> de cada R$ 100 vendidos, quanto ficou.</li>
@@ -487,6 +519,7 @@ function Kpis({ f }: { f: Financeiro }) {
             )}
           </div>
           <div className="kpi-value">{k.valor}</div>
+          {k.sem && <div className="kpi-sem">sem imposto: {k.sem}</div>}
           <div className={`kpi-delta ${k.tipo}`}>
             <strong>{k.chip}</strong>
             <span>{k.nota}</span>
@@ -503,7 +536,10 @@ function Regua({ f }: { f: Financeiro }) {
     <div className="ruler">
       <div className="ruler-top">
         <span>Onde ficou o CPA {dePeriodo(f.periodo)}</span>
-        <b>{f.cpaMeta == null ? 'sem compras na Meta' : rs(f.cpaMeta)}</b>
+        <b>
+          {f.cpaMeta == null ? 'sem compras na Meta' : rs(f.cpaMeta)}
+          {f.cpaMetaSem != null && f.cpaMeta! > f.cpaMetaSem && <small> (sem imposto {rs(f.cpaMetaSem)})</small>}
+        </b>
       </div>
       <div
         className="ruler-bar"
@@ -546,6 +582,7 @@ function PedidosEmpate({ f }: { f: Financeiro }) {
           </div>
           <p className="hint">
             Marca = {inteiro(precisa)} pedidos{teve ? ` (${pct((precisa / teve) * 100, 0)} do que foi vendido)` : ''}
+            {f.pedidosEmpateSem != null && f.pedidosEmpateSem !== precisa && ` · sem imposto: ${inteiro(f.pedidosEmpateSem)}`}
           </p>
         </>
       )}
@@ -554,7 +591,13 @@ function PedidosEmpate({ f }: { f: Financeiro }) {
           <span>Custos fixos{f.atual.meses > 1 ? ` (${f.atual.meses} meses)` : ''}</span>
           <b>{rs(f.fixosPeriodo)}</b>
         </div>
-        <div><span>Anúncio na Meta</span><b>{rs(f.atual.gasto)}</b></div>
+        <div>
+          <span>Anúncio na Meta</span>
+          <b>
+            {rs(f.atual.gasto)}
+            {f.atual.gasto > f.atual.gastoSem && <small className="sem-imposto">sem imposto: {rs(f.atual.gastoSem)}</small>}
+          </b>
+        </div>
         <div><span>Sobra por pedido</span><b>{rs(f.atual.mcPedido)}</b></div>
       </div>
     </div>

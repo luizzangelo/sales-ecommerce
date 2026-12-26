@@ -8,7 +8,7 @@ import { chaveProduto } from '@/lib/numero';
 type Resultado = { ok: boolean; mensagem: string };
 
 const NUMERICAS = [
-  'cartao', 'pix', 'li', 'embalagem', 'motoboy', 'freteGratis', 'lucroDesejado',
+  'cartao', 'pix', 'li', 'embalagem', 'motoboy', 'freteGratis', 'lucroDesejado', 'impostoMeta',
   'aliquotaSimples', 'ajusteCusto', 'markupSuspeito', 'divisorSemCusto',
 ] as const;
 
@@ -19,6 +19,7 @@ export async function salvarPremissas(parcial: Partial<Premissas>): Promise<Resu
     if (parcial[k] === undefined) continue;
     const v = Number(parcial[k]);
     if (!Number.isFinite(v) || v < -100 || v > 100000) return { ok: false, mensagem: 'Confira os números digitados.' };
+    if (k === 'impostoMeta' && (v < 0 || v > 100)) return { ok: false, mensagem: 'O imposto da Meta deve ficar entre 0% e 100%.' };
     limpo[k] = Math.round(v * 10000) / 10000;
   }
   if (parcial.regime) limpo.regime = parcial.regime === 'simples' ? 'simples' : 'mei';

@@ -1,4 +1,5 @@
 import type { MetaDia, SalesData } from './data';
+import { IMPOSTO_META_PADRAO, comImpostoMeta } from './imposto-meta';
 import {
   deslocarData,
   equivalentesDe,
@@ -99,7 +100,10 @@ export type PontoEvolucao = {
   dica: string;
   faturamento: number;
   pedidos: number;
+  /** Investimento com o imposto da Meta */
   gasto: number;
+  /** Investimento como a Meta informa, sem imposto */
+  gastoSem: number;
   compras: number;
   roas: number | null;
 };
@@ -122,6 +126,7 @@ export function calcularPainel(
   periodoParam?: string,
   metas: Record<string, number> = {},
   metaDiaria: Record<string, MetaDia> = {},
+  impostoMeta = IMPOSTO_META_PADRAO,
 ) {
   const hoje = hojeSaoPaulo();
   const mesHoje = hoje.slice(0, 7);
@@ -285,7 +290,7 @@ export function calcularPainel(
       rotulo = rotuloMesCurto(chave);
       dica = rotuloMesLongo(chave);
     }
-    const b = baldes.get(chave) ?? { data: chave, rotulo, dica, faturamento: 0, pedidos: 0, gasto: 0, compras: 0, roas: null };
+    const b = baldes.get(chave) ?? { data: chave, rotulo, dica, faturamento: 0, pedidos: 0, gasto: 0, gastoSem: 0, compras: 0, roas: null };
     const v = porDia.get(dia);
     const meta = metaDiaria[dia];
     if (v) {
@@ -293,7 +298,8 @@ export function calcularPainel(
       b.pedidos += v.pedidos;
     }
     if (meta) {
-      b.gasto += meta.gasto;
+      b.gasto += comImpostoMeta(meta.gasto, dia, impostoMeta);
+      b.gastoSem += meta.gasto;
       b.compras += meta.compras ?? 0;
     }
     if (granularidade === 'semana') b.dica = dica;

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { ColunaComImposto } from '@/components/Charts';
 import {
   Area,
   Bar,
@@ -21,7 +22,10 @@ export type Dia = {
   dica: string;
   faturamento: number;
   pedidos: number;
+  /** Investimento com o imposto da Meta */
   gasto: number;
+  /** Investimento sem o imposto, como no Gerenciador de Anúncios */
+  gastoSem: number;
   compras: number;
   roas: number | null;
 };
@@ -40,6 +44,7 @@ const TEXTO: Record<Granularidade, { por: string; do: string; titulo: string }> 
 const COR = {
   faturamento: '#6f87f0',
   gasto: '#f2a93b',
+  imposto: '#ffe0a8',
   pedidos: '#9a79e8',
   compras: '#3aa6e0',
   roas: '#2fbf8f',
@@ -184,23 +189,25 @@ export function VendasPorDia({
     );
   };
 
-  const soma = (k: 'faturamento' | 'pedidos' | 'gasto' | 'compras') => dias.reduce((t, d) => t + d[k], 0);
+  const soma = (k: 'faturamento' | 'pedidos' | 'gasto' | 'gastoSem' | 'compras') => dias.reduce((t, d) => t + d[k], 0);
   const fat = soma('faturamento');
   const gasto = soma('gasto');
+  const gastoSem = soma('gastoSem');
+  const temImposto = gasto > gastoSem;
   const resumo =
     visao === 'fi'
-      ? `${brl0.format(fat)} vendidos · ${brl0.format(gasto)} investidos`
+      ? `${brl0.format(fat)} vendidos · ${brl0.format(gasto)} investidos${temImposto ? ` (sem imposto ${brl0.format(gastoSem)})` : ''}`
       : visao === 'pc'
         ? `${int.format(soma('pedidos'))} pedidos · ${int.format(soma('compras'))} compras atribuídas à Meta`
         : gasto > 0
-          ? `ROAS no período: ${vezes(fat / gasto)}${empateRoas ? ` · empate: ${vezes(empateRoas)}` : ''}`
+          ? `ROAS no período: ${vezes(fat / gasto)}${temImposto ? ` (sem imposto ${vezes(fat / gastoSem)})` : ''}${empateRoas ? ` · empate: ${vezes(empateRoas)}` : ''}`
           : 'Sem investimento em anúncios neste período';
   const descricao =
     visao === 'fi'
-      ? 'Colunas = investimento (escala da esquerda) · linha = faturamento (escala da direita).'
+      ? 'Colunas = investimento com imposto (escala da esquerda) · linha = faturamento (escala da direita).'
       : visao === 'pc'
         ? 'Pedidos reais da loja e compras que a Meta atribui aos anúncios.'
-        : `Faturamento ${t.do} ÷ investimento ${t.do}. Abaixo da linha de empate, o anúncio não se pagou.`;
+        : `Faturamento ${t.do} ÷ investimento ${t.do}, com imposto. Abaixo da linha de empate, o anúncio não se pagou.`;
 
   return (
     <article className="card daily-card">
@@ -280,7 +287,11 @@ export function VendasPorDia({
                         {s.nome}: {d[s.chave] == null ? '—' : s.fmtTooltip(Number(d[s.chave]))}
                       </strong>
                     ))}
-                    {visao === 'fi' && d.roas != null && <span>ROAS {t.do}: {vezes(d.roas)}</span>}
+                    {visao === 'fi' && d.gasto > d.gastoSem && <span className="linha">investimento sem imposto: {brl.format(d.gastoSem)}</span>}
+                    {visao === 'fi' && d.roas != null && <span className="linha">ROAS {t.do}: {vezes(d.roas)}</span>}
+                    {visao !== 'pc' && d.roas != null && d.gasto > d.gastoSem && (
+                      <span className="linha">ROAS sem imposto: {vezes(d.faturamento / d.gastoSem)}</span>
+                    )}
                   </div>
                 );
               }}
@@ -306,6 +317,10 @@ export function VendasPorDia({
                   fillOpacity={0.9}
                   radius={[5, 5, 1, 1]}
                   maxBarSize={44}
+                  shape={(b: { payload?: unknown }) => {
+                    const d = b.payload as Dia;
+                    return <ColunaComImposto {...b} total={d.gasto} sem={d.gastoSem} corImposto={COR.imposto} opacidade={0.9} />;
+                  }}
                 >
                   <LabelList dataKey={s.chave} content={(props) => rotuloColuna(s, props as RotuloProps)} />
                 </Bar>
@@ -352,6 +367,12 @@ export function VendasPorDia({
             {s.nome}
           </li>
         ))}
+        {visao === 'fi' && temImposto && (
+          <li>
+            <i style={{ background: COR.imposto }} />
+            Imposto da Meta
+          </li>
+        )}
         {visao === 'roas' && empateRoas != null && (
           <li>
             <i className="tracejado" style={{ borderColor: COR.empate }} />

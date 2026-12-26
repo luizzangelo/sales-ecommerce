@@ -35,8 +35,35 @@ const fmtCurto = (f: Formato, v: number) =>
 
 export const PALETA = ['#5f7bea', '#8b68df', '#22a77c', '#d69027', '#db6c66', '#2a9dbb', '#9aa3b5'];
 
-type Ponto = { rotulo: string; valor: number; destaque?: boolean; cor?: string; /** Texto do tooltip (padrão: rotulo) */ dica?: string };
+type Ponto = { rotulo: string; valor: number; destaque?: boolean; cor?: string; /** Texto do tooltip (padrão: rotulo) */ dica?: string; /** O mesmo valor sem o imposto da Meta */ semImposto?: number | null };
 type Linha = { valor: number; cor: string; tracejada?: boolean };
+
+type FormaBarra = { x?: number; y?: number; width?: number; height?: number; fill?: string; payload?: unknown };
+
+/** Coluna com a parte do imposto da Meta em tom claro no topo. */
+export function ColunaComImposto({ x = 0, y = 0, width = 0, height = 0, fill, total, sem, corImposto, opacidade = 1 }: FormaBarra & {
+  total: number;
+  sem: number;
+  corImposto: string;
+  opacidade?: number;
+}) {
+  if (!(height > 0) || !(total > 0)) return null;
+  const r = Math.min(6, width / 2, height);
+  const imposto = height * Math.max(0, 1 - sem / total);
+  const contorno = `M${x},${y + height}V${y + r}Q${x},${y} ${x + r},${y}H${x + width - r}Q${x + width},${y} ${x + width},${y + r}V${y + height}Z`;
+  const topo = Math.min(r, imposto);
+  return (
+    <g fillOpacity={opacidade}>
+      <path d={contorno} fill={fill} />
+      {imposto > 0 && (
+        <path
+          d={`M${x},${y + imposto}V${y + topo}Q${x},${y} ${x + r},${y}H${x + width - r}Q${x + width},${y} ${x + width},${y + topo}V${y + imposto}Z`}
+          fill={corImposto}
+        />
+      )}
+    </g>
+  );
+}
 
 export function MonthlyBars({
   dados,
@@ -44,6 +71,7 @@ export function MonthlyBars({
   formato,
   id,
   linhas = [],
+  corImposto,
 }: {
   dados: Ponto[];
   cor: string;
@@ -51,6 +79,8 @@ export function MonthlyBars({
   id: string;
   /** Linhas de referência (ex.: ROAS de empate e alvo). */
   linhas?: Linha[];
+  /** Mostra a diferença entre `valor` e `semImposto` nesta cor, no topo da coluna. */
+  corImposto?: string;
 }) {
   const max = Math.max(...dados.map((d) => d.valor), ...linhas.map((l) => l.valor), 0);
   const cores = [...new Set([cor, ...dados.map((d) => d.cor ?? cor)])];
@@ -70,16 +100,33 @@ export function MonthlyBars({
         <YAxis hide domain={[0, max * 1.15 || 1]} />
         <Tooltip
           cursor={{ fill: 'var(--surface-3)', radius: 6 } as never}
-          content={({ active, payload }) =>
-            active && payload?.length ? (
+          content={({ active, payload }) => {
+            if (!active || !payload?.length) return null;
+            const d = payload[0].payload as Ponto;
+            const temImposto = d.semImposto != null && d.semImposto !== d.valor;
+            return (
               <div className="chart-tooltip">
-                <span>{(payload[0].payload as Ponto).dica ?? (payload[0].payload as Ponto).rotulo}</span>
-                <strong>{fmt(formato, Number(payload[0].value))}</strong>
+                <span>{d.dica ?? d.rotulo}</span>
+                <strong>{fmt(formato, d.valor)}</strong>
+                {temImposto && <span className="linha">sem imposto: {fmt(formato, d.semImposto!)}</span>}
+                {temImposto && corImposto && <span className="linha">imposto: {fmt(formato, d.valor - d.semImposto!)}</span>}
               </div>
-            ) : null
-          }
+            );
+          }}
         />
-        <Bar dataKey="valor" radius={[6, 6, 2, 2]} maxBarSize={38}>
+        <Bar
+          dataKey="valor"
+          radius={[6, 6, 2, 2]}
+          maxBarSize={38}
+          shape={
+            corImposto
+              ? (b: FormaBarra) => {
+                  const d = b.payload as Ponto;
+                  return <ColunaComImposto {...b} total={d.valor} sem={d.semImposto ?? d.valor} corImposto={corImposto} />;
+                }
+              : undefined
+          }
+        >
           {dados.map((d, i) => (
             <Cell key={i} fill={d.destaque ? d.cor ?? cor : `url(#g-${id}-${cores.indexOf(d.cor ?? cor)})`} />
           ))}

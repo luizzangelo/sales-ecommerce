@@ -157,6 +157,9 @@ main { padding: 0 0 56px; }
 .kpi-label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.78rem; font-weight: 720; }
 .metric-dot { width: 8px; height: 8px; display: inline-block; border-radius: 3px; background: var(--tint); }
 .kpi-value { margin-top: 14px; font-size: clamp(1.45rem, 2.2vw, 2rem); font-weight: 780; letter-spacing: -0.045em; white-space: nowrap; line-height: 1.1; }
+/* Valor sem o imposto da Meta, embaixo do principal */
+.kpi-sem { margin-top: 5px; color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.sem-imposto { display: block; color: var(--muted); font-size: 0.72rem; font-weight: 500; text-align: right; }
 .kpi-delta { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--faint); font-size: 0.74rem; flex-wrap: wrap; }
 .kpi-delta strong { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 999px; font-weight: 760; }
 .kpi-delta.up strong { color: var(--success); background: var(--success-soft); }
@@ -189,6 +192,7 @@ main { padding: 0 0 56px; }
 }
 .chart-tooltip strong { display: block; font-size: 0.86rem; }
 .chart-tooltip span { color: #dbe2f3; }
+.chart-tooltip .linha { display: block; }
 @media (prefers-color-scheme: dark) {
   .chart-tooltip { background: #eef2fb; color: #172036; }
   .chart-tooltip span { color: #556078; }
@@ -246,7 +250,7 @@ main { padding: 0 0 56px; }
 .goal-facts div { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px dashed var(--line); font-size: 0.84rem; }
 .goal-facts div:last-child { border-bottom: 0; padding-bottom: 0; }
 .goal-facts span { color: var(--muted); }
-.goal-facts b { font-weight: 760; }
+.goal-facts b { font-weight: 760; text-align: right; }
 .goal-facts b.ok { color: var(--success); }
 .goal-editor { grid-column: 1 / -1; width: 100%; display: grid; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
 .goal-editor label { color: var(--muted); font-size: 0.76rem; font-weight: 700; }
@@ -371,7 +375,8 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
 
 .ruler { margin-top: 18px; }
 .ruler-top { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 0.76rem; font-weight: 700; }
-.ruler-top b { color: var(--ink); }
+.ruler-top b { color: var(--ink); text-align: right; }
+.ruler-top small { color: var(--muted); font-size: 0.72rem; font-weight: 500; }
 .ruler-bar { position: relative; margin-top: 10px; height: 12px; border-radius: 999px; }
 .ruler-mark {
   position: absolute; top: -6px; width: 4px; height: 24px; margin-left: -2px; border-radius: 2px;
@@ -619,6 +624,10 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
   .tabs { display: grid; grid-template-columns: 1fr 1fr; } /* quatro abas não cabem em uma linha no celular */
   .kpi-grid.ga-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .ga-kpis .kpi-card { padding: 14px; }
+  .alvos-table th, .alvos-table td { padding-left: 8px; padding-right: 8px; }
+  .alvos-table th:first-child, .alvos-table td:first-child { padding-left: 20px; }
+  .alvos-table th:last-child, .alvos-table td:last-child { padding-right: 20px; }
+  .alvos-table .sem-imposto { max-width: 98px; margin-left: auto; white-space: normal; }
   .ga-kpis .info { position: static; }
   .ga-kpis .info-tip { top: 48px; left: 0; right: auto; width: calc(100vw - 48px); }
   .ga-kpis .kpi-card:nth-child(even) .info-tip { left: auto; right: 0; }

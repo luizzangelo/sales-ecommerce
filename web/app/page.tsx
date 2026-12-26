@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { io } from 'next/cache';
 import { Masthead } from '@/components/Masthead';
 import { getMetaDiario, getMetas, getSalesData } from '@/lib/data';
-import { getFinanceiroData } from '@/lib/financeiro-data';
+import { getFinanceiroData, type DadosFinanceiro } from '@/lib/financeiro-data';
 import { calcularFinanceiro } from '@/lib/financeiro';
 import { calcularPainel, nomeMes, rotuloMesCurto, type Painel } from '@/lib/metrics';
 import { aPeriodo, dePeriodo, nomeCurto } from '@/lib/periodo';
@@ -48,9 +48,19 @@ async function Conteudo({ searchParams }: Props) {
   const mesParam = typeof sp.mes === 'string' ? sp.mes : undefined;
 
   let painel: Painel | null = null;
+  let empateRoas: number | null = null;
   try {
-    const [dados, metas, metaDiaria] = await Promise.all([getSalesData(), getMetas(), getMetaDiario()]);
-    painel = calcularPainel(dados, mesParam, metas, metaDiaria);
+    const [dados, metas, metaDiaria, fin] = await Promise.all([
+      getSalesData(),
+      getMetas(),
+      getMetaDiario(),
+      getFinanceiroData().catch((e) => {
+        console.error('[financeiro]', e);
+        return null;
+      }),
+    ]);
+    painel = calcularPainel(dados, mesParam, metas, metaDiaria, fin?.premissas.impostoMeta);
+    if (fin) empateRoas = roasDeEmpate(fin, painel.periodo.chave);
   } catch (e) {
     console.error(e);
   }
@@ -67,7 +77,6 @@ async function Conteudo({ searchParams }: Props) {
   const p = painel;
   const per = p.periodo;
   const ehMes = per.tipo === 'mes';
-  const empateRoas = await roasDeEmpate(per.chave);
   const evolucaoTitulo = { dia: 'Dia a dia', semana: 'Semana a semana', mes: 'Mês a mês' }[p.granularidade];
 
   return (
@@ -107,7 +116,7 @@ async function Conteudo({ searchParams }: Props) {
             <p className="eyebrow">{evolucaoTitulo} {dePeriodo(per)}</p>
             <h2 id="t-dia">Vendas × investimento em anúncios</h2>
           </div>
-          <span className="caption">Investimento e compras vêm da conta de anúncios da Meta</span>
+          <span className="caption">Investimento e compras vêm da conta de anúncios da Meta · investimento com imposto</span>
         </div>
         <VendasPorDia key={per.chave} dias={p.evolucao} granularidade={p.granularidade} empateRoas={empateRoas} />
       </section>
@@ -209,9 +218,9 @@ async function Conteudo({ searchParams }: Props) {
 }
 
 /** ROAS mínimo para o anúncio se pagar no período (mesma conta da aba Financeiro). */
-async function roasDeEmpate(periodo: string) {
+function roasDeEmpate(fin: DadosFinanceiro, periodo: string) {
   try {
-    return calcularFinanceiro(await getFinanceiroData(), periodo).empateRoas;
+    return calcularFinanceiro(fin, periodo).empateRoas;
   } catch (e) {
     console.error('[empate]', e);
     return null;

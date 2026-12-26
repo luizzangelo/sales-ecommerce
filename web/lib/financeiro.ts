@@ -1,3 +1,4 @@
+import { comImpostoMeta } from './imposto-meta';
 import type { DadosFinanceiro, ItemFin, PecaEstoque, Premissas } from './financeiro-data';
 import { SITUACOES_EXCLUIDAS, hojeSaoPaulo, rotuloMesCurto, somarMeses } from './metrics';
 import { chaveProduto } from './numero';
@@ -147,9 +148,16 @@ export function calcularFinanceiro(d: DadosFinanceiro, periodoParam?: string, pr
     const metas = meses.map((m) => metaPorMes.get(m)).filter((x) => x != null);
     const somaOuNulo = (vs: (number | null)[]) => (vs.some((v) => v != null) ? vs.reduce<number>((t, v) => t + (v ?? 0), 0) : null);
     const meta = metas.length
-      ? { gasto: metas.reduce((t, x) => t + x.gasto, 0), compras: somaOuNulo(metas.map((x) => x.compras)), valor: somaOuNulo(metas.map((x) => x.valor)) }
+      ? {
+          gasto: metas.reduce((t, x) => t + comImpostoMeta(x.gasto, x.mes, p.impostoMeta), 0),
+          gastoSem: metas.reduce((t, x) => t + x.gasto, 0),
+          compras: somaOuNulo(metas.map((x) => x.compras)),
+          valor: somaOuNulo(metas.map((x) => x.valor)),
+        }
       : null;
+    // `gasto` inclui o imposto da Meta; `gastoSem` é o valor do Gerenciador de Anúncios
     const gasto = meta?.gasto ?? 0;
+    const gastoSem = meta?.gastoSem ?? 0;
     const ticket = n ? s.receita / n : 0;
     const mcPedido = n ? s.mc / n : 0;
     return {
@@ -159,10 +167,12 @@ export function calcularFinanceiro(d: DadosFinanceiro, periodoParam?: string, pr
       mcPedido,
       mcPct: s.receita ? (s.mc / s.receita) * 100 : 0,
       gasto,
+      gastoSem,
       compras: meta?.compras ?? null,
       valor: meta?.valor ?? null,
       meses: meses.length,
       lucro: s.mc - fixos * meses.length - gasto,
+      lucroSem: s.mc - fixos * meses.length - gastoSem,
       motoboyPct: n ? (ls.filter((l) => l.motoboy > 0).length / n) * 100 : 0,
       freteGratisN: ls.filter((l) => l.freteGratis > 0).length,
     };
@@ -187,6 +197,8 @@ export function calcularFinanceiro(d: DadosFinanceiro, periodoParam?: string, pr
 
   const cpaMeta = atual.gasto && atual.compras ? atual.gasto / atual.compras : null;
   const roasMeta = atual.gasto ? (atual.valor ?? 0) / atual.gasto : null;
+  const cpaMetaSem = atual.gastoSem && atual.compras ? atual.gastoSem / atual.compras : null;
+  const roasMetaSem = atual.gastoSem ? (atual.valor ?? 0) / atual.gastoSem : null;
   const lucroCpa = cpaMeta != null && atual.ticket ? ((atual.mcPedido - cpaMeta) / atual.ticket) * 100 : null;
 
   // Para onde vai cada venda (média por pedido)
@@ -225,8 +237,9 @@ export function calcularFinanceiro(d: DadosFinanceiro, periodoParam?: string, pr
   };
 
   const fixosPeriodo = fixos * mesesAtuais.length;
-  const custoTotal = fixosPeriodo + atual.gasto;
-  const pedidosEmpate = atual.mcPedido > 0 ? Math.ceil(custoTotal / atual.mcPedido) : null;
+  const pedidosPara = (gasto: number) => (atual.mcPedido > 0 ? Math.ceil((fixosPeriodo + gasto) / atual.mcPedido) : null);
+  const pedidosEmpate = pedidosPara(atual.gasto);
+  const pedidosEmpateSem = pedidosPara(atual.gastoSem);
 
   // Série de 12 meses
   const primeiraCompra = new Map<string, string>();
@@ -241,14 +254,18 @@ export function calcularFinanceiro(d: DadosFinanceiro, periodoParam?: string, pr
   const serie = Array.from({ length: 12 }, (_, i) => {
     const m = somarMeses(mes, i - 11);
     const meta = metaPorMes.get(m);
-    const gasto = meta?.gasto ?? 0;
+    const gastoSem = meta?.gasto ?? 0;
+    const gasto = comImpostoMeta(gastoSem, m, p.impostoMeta);
     const novas = novasPorMes.get(m) ?? 0;
     return {
       mes: m,
       rotulo: rotuloMesCurto(m),
       gasto,
+      gastoSem,
       roas: gasto ? (meta?.valor ?? 0) / gasto : null,
+      roasSem: gastoSem ? (meta?.valor ?? 0) / gastoSem : null,
       cac: gasto && novas ? gasto / novas : null,
+      cacSem: gastoSem && novas ? gastoSem / novas : null,
       novas,
     };
   });
@@ -341,11 +358,16 @@ export function calcularFinanceiro(d: DadosFinanceiro, periodoParam?: string, pr
     alvo,
     alvos,
     cpaMeta,
+    cpaMetaSem,
     roasMeta,
+    roasMetaSem,
+    /** Quanto o gasto com imposto é maior que o do Gerenciador (1 = sem imposto no período) */
+    fatorImposto: comImpostoMeta(1, mes, p.impostoMeta),
     lucroCpa,
     custos,
     regua,
     pedidosEmpate,
+    pedidosEmpateSem,
     serie,
     semAnuncio,
     novasPor,

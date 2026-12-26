@@ -1,6 +1,7 @@
 import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
 import { sql } from './db';
+import { IMPOSTO_META_PADRAO } from './imposto-meta';
 import { chaveProduto } from './numero';
 
 export type ItemFin = {
@@ -30,6 +31,8 @@ export type Premissas = {
   motoboy: number;
   freteGratis: number;
   lucroDesejado: number;
+  /** % que a Meta cobra de imposto sobre o gasto informado por ela */
+  impostoMeta: number;
   regime: 'mei' | 'simples';
   aliquotaSimples: number;
   ajusteCusto: number;
@@ -45,6 +48,7 @@ export const PREMISSAS_PADRAO: Premissas = {
   motoboy: 2,
   freteGratis: 14,
   lucroDesejado: 15,
+  impostoMeta: IMPOSTO_META_PADRAO,
   regime: 'mei',
   aliquotaSimples: 4,
   ajusteCusto: 0,
