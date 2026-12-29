@@ -20,6 +20,8 @@ export type ItemRow = {
 export type SalesData = {
   itens: ItemRow[];
   nascimentos: string[];
+  /** Nome do cadastro (por CPF), só para quem tem pedido com número ou vazio no lugar do nome */
+  nomesCadastro: Record<string, string>;
   ultimaSync: string | null;
   geradoEm: string;
 };
@@ -54,6 +56,18 @@ export async function getSalesData(): Promise<SalesData> {
     WHERE data_nascimento IS NOT NULL
   `;
 
+  const cadastro = await sql<{ cpf: string; nome: string }[]>`
+    SELECT cpf::text AS cpf, max(nome) AS nome
+    FROM public.dim_cliente
+    WHERE nome IS NOT NULL AND cpf IN (
+      SELECT cpf_cliente FROM public.fato_vendas
+      WHERE endereco_entrega_nome IS NULL
+         OR endereco_entrega_nome ~ '[0-9]{4}'
+         OR endereco_entrega_nome !~ '[[:alpha:]]{2}'
+    )
+    GROUP BY 1
+  `;
+
   let ultimaSync: string | null = null;
   try {
     const [row] = await sql<{ fim: Date | null }[]>`
@@ -67,6 +81,7 @@ export async function getSalesData(): Promise<SalesData> {
   return {
     itens: itens.map((r) => ({ ...r })),
     nascimentos: nascimentos.map((r) => r.d),
+    nomesCadastro: Object.fromEntries(cadastro.map((r) => [r.cpf, r.nome])),
     ultimaSync,
     geradoEm: new Date().toISOString(),
   };

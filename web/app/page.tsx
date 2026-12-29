@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import { io } from 'next/cache';
 import { Masthead } from '@/components/Masthead';
-import { getMetaDiario, getMetas, getSalesData } from '@/lib/data';
+import { getMetaDiario, getMetas, getSalesData, type SalesData } from '@/lib/data';
 import { getFinanceiroData, type DadosFinanceiro } from '@/lib/financeiro-data';
 import { calcularFinanceiro } from '@/lib/financeiro';
 import { calcularPainel, nomeMes, rotuloMesCurto, type Painel } from '@/lib/metrics';
@@ -11,6 +11,9 @@ import { PeriodPicker, RefreshButton } from '@/components/Controls';
 import { Donut, MonthlyBars } from '@/components/Charts';
 import { MetaEditor } from '@/components/MetaEditor';
 import { VendasPorDia } from '@/components/VendasPorDia';
+import { ClassificacaoClientes } from '@/components/ClassificacaoClientes';
+import { calcularClassificacao } from '@/lib/classificacao';
+import type { Classificacao } from '@/lib/rfm';
 import { coresEnvio, coresPagamento } from '@/lib/cores';
 
 type Props = { searchParams: Promise<{ [k: string]: string | string[] | undefined }> };
@@ -49,6 +52,7 @@ async function Conteudo({ searchParams }: Props) {
 
   let painel: Painel | null = null;
   let empateRoas: number | null = null;
+  let classificacao: Classificacao | null = null;
   try {
     const [dados, metas, metaDiaria, fin] = await Promise.all([
       getSalesData(),
@@ -61,6 +65,7 @@ async function Conteudo({ searchParams }: Props) {
     ]);
     painel = calcularPainel(dados, mesParam, metas, metaDiaria, fin?.premissas.impostoMeta);
     if (fin) empateRoas = roasDeEmpate(fin, painel.periodo.chave);
+    classificacao = classificacaoDaBase(dados);
   } catch (e) {
     console.error(e);
   }
@@ -212,9 +217,20 @@ async function Conteudo({ searchParams }: Props) {
             </article>
           </div>
         </div>
+        {classificacao && <ClassificacaoClientes dados={classificacao} />}
       </section>
     </>
   );
+}
+
+/** Se a classificação falhar, o resto da página continua no ar. */
+function classificacaoDaBase(dados: SalesData) {
+  try {
+    return calcularClassificacao(dados);
+  } catch (e) {
+    console.error('[classificacao]', e);
+    return null;
+  }
 }
 
 /** ROAS mínimo para o anúncio se pagar no período (mesma conta da aba Financeiro). */
