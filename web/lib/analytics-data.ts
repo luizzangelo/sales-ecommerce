@@ -1,6 +1,7 @@
 import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
 import { sql } from './db';
+import { IMPOSTO_META_PADRAO } from './imposto-meta';
 
 export type DiaGa4 = {
   /** 'YYYY-MM-DD' */
@@ -54,14 +55,24 @@ export type DadosAnalytics = {
   recortes: LinhaRecorte[];
   /** 'YYYY-MM-DD' → pedidos feitos na loja (Loja Integrada) */
   pedidos: Record<string, number>;
+  /** Gasto na Meta sem imposto, por mês ('YYYY-MM') e por dia ('YYYY-MM-DD') */
+  gastoMes: Record<string, number>;
+  gastoDia: Record<string, number>;
+  /** 'YYYY-MM' → sessões que o Google identificou como vindas de anúncio */
+  sessoesPagas: Record<string, number>;
+  /** Imposto da Meta em %, o mesmo da aba Financeiro */
+  impostoMeta: number;
 };
+
+/** Canais do Google Analytics que são anúncio (vale no banco e no código) */
+export const CANAIS_PAGOS = '^(Paid |Cross-network|Display)';
 
 export async function getAnalyticsData(meses: string[]): Promise<DadosAnalytics> {
   'use cache';
   cacheLife('minutes');
   cacheTag('vendas');
 
-  const [dias, periodos, recortes, pedidos] = await Promise.all([
+  const [dias, periodos, recortes, pedidos, gastoMes, gastoDia, pagas, config] = await Promise.all([
     sql<DiaGa4[]>`
       SELECT dia::text AS dia, sessoes, engajadas, usuarios, novos, segundos::float8 AS segundos, visualizacoes,
              ver_produto AS "verProduto", add_carrinho AS "addCarrinho", ver_carrinho AS "verCarrinho",
@@ -83,6 +94,15 @@ export async function getAnalyticsData(meses: string[]): Promise<DadosAnalytics>
       SELECT left(data_criacao::text, 10) AS dia, count(DISTINCT pedido_numero)::int AS n
       FROM public.fato_vendas WHERE data_criacao IS NOT NULL GROUP BY 1
     `,
+    sql<{ mes: string; gasto: number }[]>`SELECT mes, gasto::float8 AS gasto FROM public.meta_ads_mensal`,
+    sql<{ dia: string; gasto: number }[]>`SELECT dia::text AS dia, gasto::float8 AS gasto FROM public.meta_ads_diario`,
+    sql<{ mes: string; n: number }[]>`
+      SELECT mes, sum(sessoes)::int AS n FROM public.ga4_recorte_mensal
+      WHERE recorte = 'canal' AND valor ~ ${CANAIS_PAGOS} GROUP BY mes
+    `,
+    sql<{ imposto: number | null }[]>`
+      SELECT (dados->>'impostoMeta')::float8 AS imposto FROM public.fin_config WHERE id = 1
+    `,
   ]);
 
   return {
@@ -90,5 +110,9 @@ export async function getAnalyticsData(meses: string[]): Promise<DadosAnalytics>
     periodos: periodos.map((r) => ({ ...r })),
     recortes: recortes.map((r) => ({ ...r })),
     pedidos: Object.fromEntries(pedidos.map((r) => [r.dia, r.n])),
+    gastoMes: Object.fromEntries(gastoMes.map((r) => [r.mes, r.gasto])),
+    gastoDia: Object.fromEntries(gastoDia.map((r) => [r.dia, r.gasto])),
+    sessoesPagas: Object.fromEntries(pagas.map((r) => [r.mes, r.n])),
+    impostoMeta: config[0]?.imposto ?? IMPOSTO_META_PADRAO,
   };
 }

@@ -1,4 +1,5 @@
-import type { DadosAnalytics, DiaGa4, LinhaRecorte, Recorte } from './analytics-data';
+import { CANAIS_PAGOS, type DadosAnalytics, type DiaGa4, type LinhaRecorte, type Recorte } from './analytics-data';
+import { comImpostoMeta } from './imposto-meta';
 import { hojeSaoPaulo, rotuloMesCurto } from './metrics';
 import {
   deslocarData, equivalentesDe, opcoesDoSeletor, periodoAnterior, tamanhoEmMeses, type Periodo,
@@ -20,14 +21,12 @@ function somar(dias: DiaGa4[]): Totais {
 
 const razao = (a: number, b: number) => (b > 0 ? a / b : null);
 
-/** Taxas a partir dos totais (em %, exceto páginas e segundos por sessão). */
+/** Taxas a partir dos totais (conversão em %). */
 function taxas(t: Totais) {
   const p = (a: number, b: number) => (b > 0 ? (a / b) * 100 : null);
   return {
-    engajamento: p(t.engajadas, t.sessoes),
     conversao: p(t.compras, t.sessoes),
     paginasPorSessao: razao(t.visualizacoes, t.sessoes),
-    segundosPorSessao: razao(t.segundos, t.sessoes),
   };
 }
 
@@ -155,7 +154,50 @@ function tabelaPecas(linhas: LinhaTabela[], diasMedidos: number): LinhaPeca[] {
   }));
 }
 
-const CANAIS_PAGOS = /^(Paid |Cross-network|Display)/;
+/**
+ * Mês em que menos de 10% das visitas aparecem como anúncio, mesmo com investimento:
+ * os links dos anúncios estavam sem marcação e o Google contou essas visitas em outros canais.
+ */
+const MINIMO_IDENTIFICADO = 0.1;
+
+export type Cps = {
+  /** Custo por sessão com e sem imposto; null quando não dá para calcular */
+  valor: number | null;
+  sem: number | null;
+  gasto: number;
+  sessoes: number;
+};
+
+const cps = (gasto: number, gastoSem: number, sessoes: number): Cps => ({
+  valor: gasto > 0 ? razao(gasto, sessoes) : null,
+  sem: gastoSem > 0 ? razao(gastoSem, sessoes) : null,
+  gasto, sessoes,
+});
+
+/** CPS geral: todo o investimento ÷ todas as sessões. `gastos` vem por mês ou por dia. */
+function cpsGeral(gastos: [string, number][], sessoes: number, imposto: number) {
+  return cps(
+    gastos.reduce((s, [data, v]) => s + comImpostoMeta(v, data, imposto), 0),
+    gastos.reduce((s, [, v]) => s + v, 0),
+    sessoes,
+  );
+}
+
+/** CPS mídia: investimento ÷ sessões de anúncio, só nos meses em que elas foram identificadas. */
+function cpsMidia(d: DadosAnalytics, meses: string[]) {
+  const comGasto = meses.filter((m) => d.gastoMes[m] > 0);
+  const usados = comGasto.filter((m) => {
+    const todas = d.dias.reduce((s, x) => (x.dia.startsWith(m) ? s + x.sessoes : s), 0);
+    return (d.sessoesPagas[m] ?? 0) >= Math.max(1, todas * MINIMO_IDENTIFICADO);
+  });
+  const sessoes = usados.reduce((s, m) => s + d.sessoesPagas[m], 0);
+  return {
+    ...cpsGeral(usados.map((m) => [m, d.gastoMes[m]]), sessoes, d.impostoMeta),
+    /** Meses com investimento, e quantos deles ficaram fora da conta */
+    meses: comGasto.length,
+    fora: comGasto.length - usados.length,
+  };
+}
 
 export type PontoTrafego = Totais & { rotulo: string; dica: string; usuarios: number | null; falhou: boolean };
 
@@ -180,6 +222,18 @@ export function calcularAnalytics(d: DadosAnalytics, periodo: Periodo) {
   const usuarios = d.periodos.find((p) => p.chave === periodo.chave) ?? null;
   const usuariosAntes = d.periodos.find((p) => p.chave === anterior.chave) ?? null;
 
+  const gastoMensal = (meses: string[]) => meses.map((m): [string, number] => [m, d.gastoMes[m] ?? 0]);
+  const gastoAntes = ehAtual
+    ? Object.entries(d.gastoDia).filter(([dia]) => dia >= anterior.inicio && dia <= fimAnterior)
+    : gastoMensal(anterior.meses);
+  const custo = {
+    geral: cpsGeral(gastoMensal(periodo.meses), atual.sessoes, d.impostoMeta),
+    geralAntes: cpsGeral(gastoAntes, antes.sessoes, d.impostoMeta),
+    midia: cpsMidia(d, periodo.meses),
+    // Sessões de anúncio só existem por mês: compara com o período anterior inteiro
+    midiaAntes: cpsMidia(d, anterior.meses),
+  };
+
   const falhas = falhasDeMedicao(d.dias, hoje);
   const ontem = d.dias.findLast((x) => x.dia < hoje)?.dia;
   const falhou = (dia: string) => falhas.some((f) => dia >= f.desde && (dia <= f.ate || f.ate === ontem));
@@ -197,6 +251,13 @@ export function calcularAnalytics(d: DadosAnalytics, periodo: Periodo) {
   const diasMedidosLista = dias.filter((x) => !falhou(x.dia) && x.dia >= comDados[0].dia);
   const foraDaFalha = diasMedidosLista.length < dias.length && avisos.length
     ? { compras: somar(diasMedidosLista).compras, pedidos: pedidosEm(periodo.inicio, fim, (dia) => !falhou(dia)) }
+    : null;
+  // Nos dias sem medição houve gasto e quase nenhuma sessão, o que encarece o CPS
+  const cpsSemFalha = foraDaFalha
+    ? cpsGeral(
+        Object.entries(d.gastoDia).filter(([dia]) => dia >= periodo.inicio && dia <= fim && !falhou(dia)),
+        somar(diasMedidosLista).sessoes, d.impostoMeta,
+      ).valor
     : null;
   // Hoje ainda está incompleto: só entra no ritmo de venda se for o único dia
   const diasMedidos = diasMedidosLista.filter((x) => x.dia < hoje).length || diasMedidosLista.length;
@@ -229,14 +290,14 @@ export function calcularAnalytics(d: DadosAnalytics, periodo: Periodo) {
 
   const cidades = tab('cidade', 'usuarios', Infinity);
   const canaisDoPeriodo = d.recortes.filter((l) => l.recorte === 'canal');
-  const pagos = canaisDoPeriodo.filter((l) => CANAIS_PAGOS.test(l.valor));
+  const pagos = canaisDoPeriodo.filter((l) => new RegExp(CANAIS_PAGOS).test(l.valor));
   const total = (x: LinhaRecorte[]) => ({ sessoes: x.reduce((s, l) => s + l.sessoes, 0), compras: x.reduce((s, l) => s + l.compras, 0) });
 
   return {
     hoje, periodo, anterior, ehAtual, porDia,
     opcoes: opcoesDoSeletor(primeiroMes, mesHoje),
     equivalentes: equivalentesDe(periodo, ehAtual ? mesHoje : periodo.meses.at(-1)!),
-    atual, antes, taxas: taxas(atual), taxasAntes: taxas(antes),
+    atual, antes, taxas: taxas(atual), taxasAntes: taxas(antes), custo, cpsSemFalha,
     usuarios, usuariosAntes, pedidosLoja, serie, historico,
     avisos, foraDaFalha, diasMedidos,
     pago: total(pagos),

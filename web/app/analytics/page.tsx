@@ -99,7 +99,7 @@ async function Conteudo({ searchParams }: Props) {
 
       <section className="section" aria-labelledby="t-resumo">
         <div className="section-title-row">
-          <div><p className="eyebrow">Resumo</p><h2 id="t-resumo">Visitas e engajamento</h2></div>
+          <div><p className="eyebrow">Resumo</p><h2 id="t-resumo">Compras, visitas e custo</h2></div>
           <span className="caption">Comparado {aPeriodo(a.anterior)}{a.ehAtual ? ', nos mesmos dias' : ''}</span>
         </div>
         <Kpis a={a} />
@@ -189,12 +189,6 @@ function Titulo({ cor, titulo, nota }: { cor: string; titulo: string; nota?: str
   );
 }
 
-function tempo(s: number | null) {
-  if (s == null) return '—';
-  const t = Math.round(s);
-  return t >= 60 ? `${Math.floor(t / 60)}min ${String(t % 60).padStart(2, '0')}s` : `${t}s`;
-}
-
 /** Variação em %; `pontos` compara duas taxas em pontos percentuais. */
 function variacao(agora: number | null, antes: number | null, pontos = false) {
   if (agora == null || antes == null || (!pontos && antes === 0)) return { chip: '—', tipo: 'flat' };
@@ -206,13 +200,36 @@ function variacao(agora: number | null, antes: number | null, pontos = false) {
   };
 }
 
+/** Custo por sessão: subir é ruim, então a cor do indicador se inverte. */
+function variacaoCusto(agora: number | null, antes: number | null) {
+  const v = variacao(agora, antes);
+  return { ...v, tipo: { up: 'down', down: 'up' }[v.tipo] ?? v.tipo };
+}
+
+type Card = {
+  titulo: string; cor: string; valor: string; sem?: string; nota: string; info?: ReactNode;
+  delta?: { chip: string; tipo: string };
+};
+
 function Kpis({ a }: { a: Analytics }) {
   const { atual: t, antes: o, taxas: x, taxasAntes: y } = a;
-  const p1 = (v: number | null) => (v == null ? '—' : pct(v));
-  const cards: { titulo: string; cor: string; valor: string; delta: { chip: string; tipo: string }; nota: string; info?: ReactNode }[] = [
+  const { geral, geralAntes, midia, midiaAntes } = a.custo;
+  const rs = (v: number | null) => (v == null ? '—' : moeda(v));
+  const cards: Card[] = [
+    {
+      titulo: 'Adições ao carrinho', cor: 'var(--amber)', valor: inteiro(t.addCarrinho), delta: variacao(t.addCarrinho, o.addCarrinho), nota: `antes: ${inteiro(o.addCarrinho)}`,
+    },
+    {
+      titulo: 'Checkouts iniciados', cor: 'var(--coral)', valor: inteiro(t.checkout), delta: variacao(t.checkout, o.checkout), nota: `antes: ${inteiro(o.checkout)}`,
+    },
+    {
+      titulo: 'Compras', cor: 'var(--mint)', valor: inteiro(t.compras), delta: variacao(t.compras, o.compras),
+      nota: `antes: ${inteiro(o.compras)} · ${moeda(t.receita)}`,
+      info: <span>Compras que o Google Analytics registrou no site. A loja pode ter mais pedidos do que isso.</span>,
+    },
     {
       titulo: 'Taxa de conversão', cor: 'var(--success)', valor: x.conversao == null ? '—' : pct(x.conversao, 2), delta: variacao(x.conversao, y.conversao, true),
-      nota: `${inteiro(t.compras)} compras · ${moeda(t.receita)}`,
+      nota: `antes: ${y.conversao == null ? '—' : pct(y.conversao, 2)}`,
       info: <span>Compras registradas pelo Google Analytics ÷ sessões.</span>,
     },
     {
@@ -231,17 +248,39 @@ function Kpis({ a }: { a: Analytics }) {
       nota: x.paginasPorSessao == null ? '' : `${numeroBR(x.paginasPorSessao, 1)} por sessão`,
     },
     {
-      titulo: 'Taxa de engajamento', cor: 'var(--mint)', valor: p1(x.engajamento), delta: variacao(x.engajamento, y.engajamento, true), nota: `antes: ${p1(y.engajamento)}`,
-      info: <span>Sessões com mais de 10 segundos, 2 ou mais páginas ou um evento principal. O restante entrou e saiu.</span>,
+      titulo: 'CPS geral', cor: 'var(--blue)', valor: rs(geral.valor), sem: geral.sem == null ? undefined : rs(geral.sem),
+      delta: geral.valor == null ? undefined : variacaoCusto(geral.valor, geralAntes.valor),
+      nota: geral.valor == null ? 'Sem investimento em anúncios no período' : `antes: ${rs(geralAntes.valor)}`,
+      info: (
+        <>
+          <b>Quanto custa, em média, cada visita ao site?</b>
+          <span>Investimento na Meta com imposto ÷ todas as sessões, inclusive as que vieram de graça.</span>
+          {geral.valor != null && <span>{moeda(geral.gasto)} ÷ {inteiro(geral.sessoes)} sessões.</span>}
+          {geral.valor != null && a.cpsSemFalha != null && (
+            <span>Sem os dias em que o Google não mediu o site, seria {moeda(a.cpsSemFalha)}.</span>
+          )}
+        </>
+      ),
     },
     {
-      titulo: 'Tempo engajado por sessão', cor: 'var(--mint)', valor: tempo(x.segundosPorSessao), delta: variacao(x.segundosPorSessao, y.segundosPorSessao), nota: `antes: ${tempo(y.segundosPorSessao)}`,
-    },
-    {
-      titulo: 'Adições ao carrinho', cor: 'var(--amber)', valor: inteiro(t.addCarrinho), delta: variacao(t.addCarrinho, o.addCarrinho), nota: `antes: ${inteiro(o.addCarrinho)}`,
-    },
-    {
-      titulo: 'Checkouts iniciados', cor: 'var(--coral)', valor: inteiro(t.checkout), delta: variacao(t.checkout, o.checkout), nota: `antes: ${inteiro(o.checkout)}`,
+      titulo: 'CPS mídia', cor: 'var(--violet)', valor: rs(midia.valor), sem: midia.sem == null ? undefined : rs(midia.sem),
+      delta: midia.valor == null ? undefined : variacaoCusto(midia.valor, midiaAntes.valor),
+      nota: midia.valor != null
+        ? `${a.ehAtual ? `${nomeCurto(a.anterior)} inteiro` : 'antes'}: ${rs(midiaAntes.valor)}`
+        : midia.meses ? 'O Google não identificou as visitas dos anúncios' : 'Sem investimento em anúncios no período',
+      info: (
+        <>
+          <b>Quanto custa cada visita trazida pelos anúncios?</b>
+          <span>Investimento na Meta com imposto ÷ só as sessões que vieram de anúncio.</span>
+          {midia.valor != null && <span>{moeda(midia.gasto)} ÷ {inteiro(midia.sessoes)} sessões.</span>}
+          {midia.fora > 0 && (
+            <span>
+              {midia.fora === 1 ? '1 mês ficou' : `${midia.fora} meses ficaram`} fora da conta: os anúncios rodaram sem
+              marcação no link e o Google contou essas visitas em outros canais.
+            </span>
+          )}
+        </>
+      ),
     },
   ];
   return (
@@ -253,7 +292,8 @@ function Kpis({ a }: { a: Analytics }) {
             {k.info && <Info id={`ga-info-${i}`} rotulo={`O que é ${k.titulo}`} lado="fim">{k.info}</Info>}
           </div>
           <div className="kpi-value">{k.valor}</div>
-          <div className={`kpi-delta ${k.delta.tipo}`}><strong>{k.delta.chip}</strong><span>{k.nota}</span></div>
+          {k.sem && <div className="kpi-sem">sem imposto: {k.sem}</div>}
+          <div className={`kpi-delta ${k.delta?.tipo ?? 'flat'}`}>{k.delta && <strong>{k.delta.chip}</strong>}<span>{k.nota}</span></div>
         </article>
       ))}
     </div>
