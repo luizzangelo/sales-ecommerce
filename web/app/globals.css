@@ -794,3 +794,14 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
   .sim-campos > div:nth-child(even) .info-tip { left: auto; right: 0; }
 }
 @media (max-width: 1100px) { .meta-sim { grid-template-columns: minmax(0, 1fr); } }
+
+.kpi-grupo { margin: 0 0 8px; color: var(--muted); font-size: 0.8rem; font-weight: 720; }
+.kpi-grid + .kpi-grupo { margin-top: 18px; }
+.kpi-grid.tres { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 760px) { .kpi-grid.tres { grid-template-columns: 1fr; } }
+@media (max-width: 460px) { .tabs a:first-child { grid-column: 1 / -1; } }
+@media (max-width: 460px) {
+  .title-with-info { position: relative; }
+  .title-with-info .info { position: static; }
+  .title-with-info .info-tip { top: calc(100% + 8px); left: 0; right: auto; width: calc(100vw - 48px); }
+}

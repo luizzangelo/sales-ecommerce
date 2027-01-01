@@ -4,7 +4,6 @@ import { io } from 'next/cache';
 import { Info } from '@/components/Info';
 import { Masthead } from '@/components/Masthead';
 import { PeriodPicker, RefreshButton } from '@/components/Controls';
-import { Donut, MonthlyBars } from '@/components/Charts';
 import { CustosFixosEditor, PremissasEditor, type Campo } from '@/components/FinanceiroEditores';
 import { getFinanceiroData } from '@/lib/financeiro-data';
 import { calcularFinanceiro, type Financeiro } from '@/lib/financeiro';
@@ -12,7 +11,7 @@ import { dataBR, inteiro, moeda, pct } from '@/lib/format';
 import { aPeriodo, dePeriodo, nomeCurto } from '@/lib/periodo';
 import { numeroBR } from '@/lib/numero';
 
-export const metadata: Metadata = { title: 'Financeiro & Marketing · Usenanô' };
+export const metadata: Metadata = { title: 'Financeiro · Usenanô' };
 
 type Props = { searchParams: Promise<{ [k: string]: string | string[] | undefined }> };
 
@@ -27,7 +26,7 @@ export default function FinanceiroPage({ searchParams }: Props) {
       </main>
       <footer>
         <span>Usenanô · Loja Integrada · Meta Ads</span>
-        <span>CPA e ROAS da Meta contam só as vendas que o pixel viu; o custo por cliente nova usa todas as vendas da loja.</span>
+        <span>Lucro estimado com os custos e premissas desta aba.</span>
       </footer>
     </div>
   );
@@ -71,8 +70,6 @@ async function Conteudo({ searchParams }: Props) {
   const ehMes = per.tipo === 'mes';
   const oPeriodo = ehMes ? 'o mês' : 'o período';
   const temVendas = f.atual.n > 0;
-  const investido = f.serie.reduce((s, x) => s + x.gasto, 0);
-  const investidoSem = f.serie.reduce((s, x) => s + x.gastoSem, 0);
 
   return (
     <>
@@ -85,8 +82,7 @@ async function Conteudo({ searchParams }: Props) {
             Financeiro {dePeriodo(per).split(' ')[0]} <span>{nomeCurto(per)}</span>
           </h2>
           <p className="lead">
-            Quanto sobra de cada venda, até quanto dá para pagar por venda no anúncio e se {oPeriodo} deu lucro, juntando a
-            Loja Integrada e a conta de anúncios da Meta.
+            Se {oPeriodo} deu lucro, quanto sobra de cada venda e até quanto dá para pagar por venda no anúncio.
           </p>
         </div>
         <div className="hero-actions">
@@ -101,7 +97,7 @@ async function Conteudo({ searchParams }: Props) {
         <div className="section-title-row">
           <div>
             <p className="eyebrow">Resumo {ehMes ? 'do mês' : 'do período'}</p>
-            <h2 id="t-resumo">Anúncio e resultado</h2>
+            <h2 id="t-resumo">Quanto sobrou</h2>
           </div>
           <span className="caption">Comparado {aPeriodo(f.anterior)}{f.atual.gasto > f.atual.gastoSem && ' · anúncio com o imposto da Meta'}</span>
         </div>
@@ -196,151 +192,6 @@ async function Conteudo({ searchParams }: Props) {
         </section>
       )}
 
-      <section className="section" aria-labelledby="t-12m">
-        <div className="section-title-row">
-          <div>
-            <p className="eyebrow">Tendência</p>
-            <h2 id="t-12m">Últimos 12 meses de anúncio</h2>
-          </div>
-          <span className="caption">
-            {f.semAnuncio.length ? `Sem anúncio no ar: ${f.semAnuncio.join(', ')}` : 'Anúncio no ar em todos os meses'}
-          </span>
-        </div>
-        <div className="chart-grid">
-          <article className="card span-3">
-            <CardHeading
-              cor="var(--mint)"
-              titulo="ROAS da Meta por mês"
-              nota={`com imposto · linha cheia = empate (${dec(f.empateRoas)}) · tracejada = alvo de ${numeroBR(f.premissas.lucroDesejado, 0)}% (${dec(f.alvo.roas)})`}
-            />
-            <div className="chart-wrap short">
-              <MonthlyBars
-                id="roas"
-                cor="#22a77c"
-                formato="decimal"
-                dados={f.serie.map((s) => ({
-                  rotulo: s.rotulo,
-                  valor: s.roas ?? 0,
-                  semImposto: s.roasSem,
-                  destaque: per.meses.includes(s.mes),
-                  cor: s.roas == null ? '#9aa3b5' : f.empateRoas && s.roas < f.empateRoas ? '#db6c66' : f.alvo.roas && s.roas < f.alvo.roas ? '#d69027' : '#22a77c',
-                }))}
-                linhas={[
-                  ...(f.empateRoas ? [{ valor: f.empateRoas, cor: '#bd384e' }] : []),
-                  ...(f.alvo.roas ? [{ valor: f.alvo.roas, cor: '#11875d', tracejada: true }] : []),
-                ]}
-              />
-            </div>
-            <div className="chart-legend">
-              <span><i style={{ background: '#db6c66' }} /> abaixo do empate</span>
-              <span><i style={{ background: '#d69027' }} /> entre empate e alvo</span>
-              <span><i style={{ background: '#22a77c' }} /> acima do alvo</span>
-            </div>
-          </article>
-        </div>
-        <div className="chart-grid two" style={{ marginTop: 14 }}>
-          <article className="card">
-            <CardHeading cor="var(--blue)" titulo="Investimento por mês" nota={`Total: ${rs(investido)}${investido > investidoSem ? ` (sem imposto ${rs(investidoSem)})` : ''}`} />
-            <div className="chart-wrap short">
-              <MonthlyBars id="inv" cor="#5f7bea" corImposto="#b9c6ff" formato="moeda" dados={f.serie.map((s) => ({ rotulo: s.rotulo, valor: s.gasto, semImposto: s.gastoSem, destaque: per.meses.includes(s.mes) }))} />
-            </div>
-            {investido > investidoSem && (
-              <div className="chart-legend">
-                <span><i style={{ background: '#5f7bea' }} /> gasto em anúncio</span>
-                <span><i style={{ background: '#b9c6ff' }} /> imposto da Meta</span>
-              </div>
-            )}
-          </article>
-          <article className="card">
-            <CardHeading cor="var(--violet)" titulo="Custo por cliente nova" nota="anúncio com imposto ÷ clientes que compraram pela 1ª vez (inclui orgânico)" />
-            <div className="chart-wrap short">
-              <MonthlyBars id="cac" cor="#8b68df" corImposto="#d3c1ff" formato="moeda" dados={f.serie.map((s) => ({ rotulo: s.rotulo, valor: s.cac ?? 0, semImposto: s.cacSem, destaque: per.meses.includes(s.mes) }))} />
-            </div>
-            {investido > investidoSem && (
-              <div className="chart-legend">
-                <span><i style={{ background: '#8b68df' }} /> sem imposto</span>
-                <span><i style={{ background: '#d3c1ff' }} /> imposto da Meta</span>
-              </div>
-            )}
-          </article>
-        </div>
-      </section>
-
-      <section className="section" aria-labelledby="t-novas">
-        <div className="section-title-row">
-          <div>
-            <p className="eyebrow">Aquisição</p>
-            <h2 id="t-novas">
-              Clientes novas {dePeriodo(per)}
-            </h2>
-          </div>
-          <span className="caption">
-            {f.novasPor === 'dia' ? 'Por dia' : 'Por mês'} · quem comprou pela 1ª vez na loja (anúncio e orgânico)
-          </span>
-        </div>
-        <div className="chart-grid">
-          <article className="card span-3">
-            <CardHeading
-              cor="#2a9dbb"
-              titulo={f.novasPor === 'dia' ? 'Clientes novas por dia' : 'Clientes novas por mês'}
-              nota={`Total: ${inteiro(f.novasTotal)} · ${nomeCurto(f.anterior)}: ${inteiro(f.novasAntes)} · média: ${numeroBR(
-                f.novasSerie.length ? f.novasTotal / f.novasSerie.length : 0,
-                1,
-              )} por ${f.novasPor === 'dia' ? 'dia' : 'mês'}`}
-            />
-            <div className="chart-wrap short">
-              <MonthlyBars id="novas" cor="#2a9dbb" formato="inteiro" dados={f.novasSerie} />
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <section className="section" aria-labelledby="t-ltv">
-        <div className="section-title-row">
-          <div>
-            <p className="eyebrow">Clientes que voltam</p>
-            <div className="title-with-info">
-              <h2 id="t-ltv">Recompra e LTV</h2>
-              <InfoLtv f={f} />
-            </div>
-          </div>
-          <span className="caption">{inteiro(f.totalClientes)} clientes até o fim {dePeriodo(per)}</span>
-        </div>
-        <div className="chart-grid">
-          <article className="card span-2">
-            <CardHeading cor="var(--amber)" titulo="Quanto uma cliente vale com o tempo" nota={`CPA máximo = valor gasto × ${pct(f.mcPct12)} que sobra (12 meses)`} />
-            <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Janela</th>
-                    <th className="num">Gasto por cliente</th>
-                    <th className="num">Pedidos</th>
-                    <th className="num">Voltaram a comprar</th>
-                    <th className="num">CPA máximo (empate)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {f.ltv.map((l) => (
-                    <tr key={l.janela}>
-                      <td><b>{l.janela}</b> <span className="muted">· {inteiro(l.clientes)} clientes</span></td>
-                      <td className="num">{rs(l.gasto)}</td>
-                      <td className="num">{numeroBR(l.pedidos)}</td>
-                      <td className="num">{l.volta == null ? '—' : pct(l.volta)}</td>
-                      <td className="num"><b>{rs(l.cpa)}</b></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </article>
-          <article className="card">
-            <CardHeading cor="var(--coral)" titulo="Clientes por nº de compras" nota="por clientes" />
-            <Donut dados={f.recompra} formato="inteiro" centro={pct(f.pctVoltam)} centroLegenda="voltam" />
-          </article>
-        </div>
-      </section>
-
       <section className="section" aria-labelledby="t-config">
         <div className="section-title-row">
           <div>
@@ -416,69 +267,9 @@ type Chip = 'up' | 'down' | 'flat' | 'warn';
 
 function Kpis({ f }: { f: Financeiro }) {
   const a = f.atual;
-  const deltaGasto = f.ant.gasto ? ((a.gasto - f.ant.gasto) / f.ant.gasto) * 100 : null;
-  const vendasMeta = a.compras ?? 0;
   // Só mostra a linha "sem imposto" quando houve imposto no período
   const sem = (texto: string) => (a.gasto > a.gastoSem ? texto : null);
   const cards: { id: string; titulo: string; cor: string; valor: string; sem?: string | null; chip: string; tipo: Chip; nota: string; info?: ReactNode }[] = [
-    {
-      id: 'gasto',
-      titulo: 'Investimento na Meta',
-      cor: 'var(--blue)',
-      valor: rs(a.gasto),
-      sem: sem(rs(a.gastoSem)),
-      chip: deltaGasto == null ? '—' : `${deltaGasto > 0 ? '▲' : deltaGasto < 0 ? '▼' : ''} ${pct(Math.abs(deltaGasto))}`,
-      tipo: 'flat',
-      nota: `antes: ${rs(f.ant.gasto)}`,
-    },
-    {
-      id: 'cpa',
-      titulo: 'Custo por venda (CPA)',
-      cor: 'var(--violet)',
-      valor: f.cpaMeta == null ? '—' : rs(f.cpaMeta),
-      sem: f.cpaMetaSem == null ? null : sem(rs(f.cpaMetaSem)),
-      chip:
-        f.cpaMeta == null ? (a.gasto ? 'Sem compras' : 'Sem anúncio')
-          : f.lucroCpa! < 0 ? 'Prejuízo'
-          : `Lucro ~${numeroBR(f.lucroCpa!, 0)}%`,
-      tipo: f.cpaMeta == null ? (a.gasto ? 'down' : 'flat') : f.lucroCpa! < 0 ? 'down' : f.lucroCpa! >= f.premissas.lucroDesejado ? 'up' : 'warn',
-      nota: `empate: ${f.empateCpa > 0 ? rs(f.empateCpa) : '—'}`,
-      info: (
-        <>
-          <b>Responde: quanto custou, em anúncio, cada venda que veio da Meta?</b>
-          <span>
-            Investimento com imposto ÷ vendas que o pixel da Meta registrou ({inteiro(vendasMeta)} {vendasMeta === 1 ? 'venda' : 'vendas'} no mês).
-          </span>
-          <ul>
-            <li>
-              <b>Lucro:</b> numa venda vinda do anúncio, o que sobra depois da peça, das taxas, da embalagem, do frete e do
-              anúncio, em % do valor da venda. Ainda faltam os custos fixos.
-            </li>
-            <li>
-              <b>Empate:</b> o máximo que dá para pagar por venda sem perder dinheiro. Acima dele, o anúncio dá prejuízo.
-            </li>
-          </ul>
-        </>
-      ),
-    },
-    {
-      id: 'roas',
-      titulo: 'ROAS',
-      cor: 'var(--mint)',
-      valor: dec(f.roasMeta),
-      sem: f.roasMetaSem == null ? null : sem(dec(f.roasMetaSem)),
-      chip:
-        f.roasMeta == null ? 'Sem anúncio'
-          : f.alvo.roas && f.roasMeta >= f.alvo.roas ? 'Acima do alvo'
-          : f.empateRoas && f.roasMeta >= f.empateRoas ? 'Acima do empate'
-          : 'Abaixo do empate',
-      tipo:
-        f.roasMeta == null ? 'flat'
-          : f.alvo.roas && f.roasMeta >= f.alvo.roas ? 'up'
-          : f.empateRoas && f.roasMeta >= f.empateRoas ? 'warn'
-          : 'down',
-      nota: `empate: ${dec(f.empateRoas)} · alvo: ${dec(f.alvo.roas)}`,
-    },
     {
       id: 'lucro',
       titulo: f.ehAtual ? 'Lucro estimado até agora' : f.periodo.tipo === 'mes' ? 'Lucro estimado do mês' : 'Lucro estimado do período',
@@ -503,6 +294,33 @@ function Kpis({ f }: { f: Financeiro }) {
           </span>
         </>
       ),
+    },
+    {
+      id: 'sobra',
+      titulo: 'Sobra por pedido',
+      cor: 'var(--mint)',
+      valor: a.n ? rs(a.mcPedido) : '—',
+      chip: a.n ? `${pct((a.mcPedido / a.ticket) * 100)} do ticket` : '—',
+      tipo: a.mcPedido > 0 ? 'up' : 'down',
+      nota: 'antes do anúncio e dos fixos',
+    },
+    {
+      id: 'empatar',
+      titulo: 'Pedidos para empatar',
+      cor: 'var(--violet)',
+      valor: f.pedidosEmpate == null ? '—' : inteiro(f.pedidosEmpate),
+      chip: `${f.ehAtual ? 'tem' : 'teve'} ${inteiro(a.n)}`,
+      tipo: f.pedidosEmpate != null && a.n >= f.pedidosEmpate ? 'up' : 'down',
+      nota: 'pagam fixos e anúncio',
+    },
+    {
+      id: 'fixos',
+      titulo: 'Custos fixos',
+      cor: 'var(--cyan)',
+      valor: rs(f.fixosPeriodo),
+      chip: a.s.receita ? `${pct((f.fixosPeriodo / a.s.receita) * 100)} da receita` : '—',
+      tipo: 'flat',
+      nota: 'você edita mais abaixo',
     },
   ];
   return (
@@ -604,27 +422,3 @@ function PedidosEmpate({ f }: { f: Financeiro }) {
   );
 }
 
-const reais = (v: number) => `R$ ${Math.floor(v).toLocaleString('pt-BR')}`;
-
-/** Ícone "i" com a leitura da tabela de LTV ao passar o mouse (ou tocar). */
-function InfoLtv({ f }: { f: Financeiro }) {
-  const [primeira, d90, , ano] = f.ltv;
-  return (
-    <Info id="info-ltv" rotulo="Como ler a tabela de LTV">
-        <b>Como ler</b>
-        <span>
-          Cada linha soma o que a cliente gastou desde a 1ª compra, dentro do prazo. Só entra quem já completou o
-          prazo, por isso o nº de clientes cai.
-        </span>
-        <span>
-          <b>CPA máximo</b> = gasto × {pct(f.mcPct12)}, o que sobra de cada venda depois de peça, taxas, Loja
-          Integrada, embalagem e frete (média de 12 meses). Empate = lucro zero, antes dos custos fixos.
-        </span>
-        <ul>
-          <li><b>Até {reais(primeira.cpa)}:</b> a 1ª compra já paga o anúncio. Use como teto.</li>
-          <li><b>Até {reais(d90.cpa)}:</b> recupera em ~3 meses, se o caixa aguentar.</li>
-          <li><b>Perto de {reais(ano.cpa)}:</b> só volta em 1 ano ({pct(ano.volta ?? 0, 0)} voltam). Evite.</li>
-        </ul>
-    </Info>
-  );
-}

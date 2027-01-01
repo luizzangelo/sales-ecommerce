@@ -1,9 +1,11 @@
-import { Suspense } from 'react';
+import { Suspense, type ReactNode } from 'react';
+import { Info } from '@/components/Info';
+import { numeroBR } from '@/lib/numero';
 import { io } from 'next/cache';
 import { Masthead } from '@/components/Masthead';
-import { getGa4Totais, getMetaDiario, getMetas, getSalesData, type SalesData } from '@/lib/data';
+import { getGa4Totais, getMetaDiario, getMetas, getSalesData } from '@/lib/data';
 import { getFinanceiroData, type DadosFinanceiro } from '@/lib/financeiro-data';
-import { calcularFinanceiro } from '@/lib/financeiro';
+import { calcularFinanceiro, type Financeiro } from '@/lib/financeiro';
 import { calcularPainel, nomeMes, rotuloMesCurto, type Painel } from '@/lib/metrics';
 import { aPeriodo, dePeriodo, nomeCurto } from '@/lib/periodo';
 import { dataBR, inteiro, moeda, moedaCurta, pct } from '@/lib/format';
@@ -12,9 +14,6 @@ import { Donut, MonthlyBars } from '@/components/Charts';
 import { MetaEditor } from '@/components/MetaEditor';
 import { PrevistoNaMeta, SimulacaoProvider, Simulador } from '@/components/Simulador';
 import { VendasPorDia } from '@/components/VendasPorDia';
-import { ClassificacaoClientes } from '@/components/ClassificacaoClientes';
-import { calcularClassificacao } from '@/lib/classificacao';
-import type { Classificacao } from '@/lib/rfm';
 import { calcularReal, type RealDoMes } from '@/lib/simulador';
 import { coresEnvio, coresPagamento } from '@/lib/cores';
 
@@ -53,8 +52,7 @@ async function Conteudo({ searchParams }: Props) {
   const mesParam = typeof sp.mes === 'string' ? sp.mes : undefined;
 
   let painel: Painel | null = null;
-  let empateRoas: number | null = null;
-  let classificacao: Classificacao | null = null;
+  let financeiro: Financeiro | null = null;
   let real: RealDoMes | null = null;
   try {
     const [dados, metas, metaDiaria, fin] = await Promise.all([
@@ -67,15 +65,13 @@ async function Conteudo({ searchParams }: Props) {
       }),
     ]);
     painel = calcularPainel(dados, mesParam, metas, metaDiaria, fin?.premissas.impostoMeta);
-    const financeiro = fin && financeiroDoPeriodo(fin, painel.periodo.chave);
-    empateRoas = financeiro?.empateRoas ?? null;
+    financeiro = fin && financeiroDoPeriodo(fin, painel.periodo.chave);
     real = calcularReal(
       dados,
       painel,
       await getGa4Totais(painel.periodo.inicio, painel.corte),
       financeiro && { gasto: financeiro.atual.gasto, cpa: financeiro.cpaMeta, roas: financeiro.roasMeta },
     );
-    classificacao = classificacaoDaBase(dados);
   } catch (e) {
     console.error(e);
   }
@@ -90,6 +86,9 @@ async function Conteudo({ searchParams }: Props) {
   }
 
   const p = painel;
+  const f = financeiro;
+  const investido = f?.serie.reduce((s, x) => s + x.gasto, 0) ?? 0;
+  const investidoSem = f?.serie.reduce((s, x) => s + x.gastoSem, 0) ?? 0;
   const per = p.periodo;
   const ehMes = per.tipo === 'mes';
   const evolucaoTitulo = { dia: 'Dia a dia', semana: 'Semana a semana', mes: 'Mês a mês' }[p.granularidade];
@@ -103,7 +102,7 @@ async function Conteudo({ searchParams }: Props) {
             Vendas {dePeriodo(per).split(' ')[0]} <span>{nomeCurto(per)}</span>
           </h2>
           <p className="lead">
-            Faturamento, pedidos e clientes da loja, com os dados puxados direto da Loja Integrada.
+            Quanto a loja vendeu, quanto isso custou em anúncio e quanto falta para a meta.
           </p>
         </div>
         <div className="hero-actions">
@@ -122,7 +121,14 @@ async function Conteudo({ searchParams }: Props) {
             {legendaComparacao(p)}
           </span>
         </div>
+        <p className="kpi-grupo">Loja</p>
         <Kpis painel={p} />
+        {f && (
+          <>
+            <p className="kpi-grupo">Anúncios da Meta</p>
+            <KpisAnuncio f={f} />
+          </>
+        )}
       </section>
 
       <section className="section" aria-labelledby="t-dia">
@@ -133,7 +139,25 @@ async function Conteudo({ searchParams }: Props) {
           </div>
           <span className="caption">Investimento e compras vêm da conta de anúncios da Meta · investimento com imposto</span>
         </div>
-        <VendasPorDia key={per.chave} dias={p.evolucao} granularidade={p.granularidade} empateRoas={empateRoas} />
+        <VendasPorDia key={per.chave} dias={p.evolucao} granularidade={p.granularidade} empateRoas={financeiro?.empateRoas ?? null} />
+      </section>
+
+      <section className="section" aria-labelledby="t-meta">
+        <div className="section-title-row">
+          <div>
+            <p className="eyebrow">Meta</p>
+            <h2 id="t-meta">Meta e previsão de faturamento</h2>
+          </div>
+        </div>
+        <SimulacaoProvider>
+          <div className="meta-sim">
+            <article className="card">
+              <CardHeading cor="var(--mint)" titulo="Meta de vendas" nota={notaMeta(p)} />
+              <Meta painel={p} />
+            </article>
+            {real && <Simulador real={real} nota={notaSimulador(p)} />}
+          </div>
+        </SimulacaoProvider>
       </section>
 
       <section className="section" aria-labelledby="t-12m">
@@ -166,6 +190,50 @@ async function Conteudo({ searchParams }: Props) {
             </div>
           </article>
         </div>
+        {f && <div className="chart-grid two" style={{ marginTop: 14 }}>
+          <article className="card">
+            <CardHeading cor="var(--blue)" titulo="Investimento por mês" nota={`Total: ${rs(investido)}${investido > investidoSem ? ` (sem imposto ${rs(investidoSem)})` : ''}`} />
+            <div className="chart-wrap short">
+              <MonthlyBars id="inv" cor="#5f7bea" corImposto="#b9c6ff" formato="moeda" dados={f.serie.map((s) => ({ rotulo: s.rotulo, valor: s.gasto, semImposto: s.gastoSem, destaque: per.meses.includes(s.mes) }))} />
+            </div>
+            {investido > investidoSem && (
+              <div className="chart-legend">
+                <span><i style={{ background: '#5f7bea' }} /> gasto em anúncio</span>
+                <span><i style={{ background: '#b9c6ff' }} /> imposto da Meta</span>
+              </div>
+            )}
+          </article>
+          <article className="card">
+            <CardHeading
+              cor="var(--mint)"
+              titulo="ROAS da Meta por mês"
+              nota={`com imposto · cheia = empate ${dec(f.empateRoas)} · tracejada = alvo ${dec(f.alvo.roas)}`}
+            />
+            <div className="chart-wrap short">
+              <MonthlyBars
+                id="roas"
+                cor="#22a77c"
+                formato="decimal"
+                dados={f.serie.map((s) => ({
+                  rotulo: s.rotulo,
+                  valor: s.roas ?? 0,
+                  semImposto: s.roasSem,
+                  destaque: per.meses.includes(s.mes),
+                  cor: s.roas == null ? '#9aa3b5' : f.empateRoas && s.roas < f.empateRoas ? '#db6c66' : f.alvo.roas && s.roas < f.alvo.roas ? '#d69027' : '#22a77c',
+                }))}
+                linhas={[
+                  ...(f.empateRoas ? [{ valor: f.empateRoas, cor: '#bd384e' }] : []),
+                  ...(f.alvo.roas ? [{ valor: f.alvo.roas, cor: '#11875d', tracejada: true }] : []),
+                ]}
+              />
+            </div>
+            <div className="chart-legend">
+              <span><i style={{ background: '#db6c66' }} /> abaixo do empate</span>
+              <span><i style={{ background: '#d69027' }} /> entre empate e alvo</span>
+              <span><i style={{ background: '#22a77c' }} /> acima do alvo</span>
+            </div>
+          </article>
+        </div>}
       </section>
 
       <section className="section" aria-labelledby="t-mix">
@@ -203,56 +271,8 @@ async function Conteudo({ searchParams }: Props) {
         </div>
       </section>
 
-      <section className="section" aria-labelledby="t-meta">
-        <div className="section-title-row">
-          <div>
-            <p className="eyebrow">Meta</p>
-            <h2 id="t-meta">Meta e previsão de faturamento</h2>
-          </div>
-        </div>
-        <SimulacaoProvider>
-          <div className="meta-sim">
-            <article className="card">
-              <CardHeading cor="var(--mint)" titulo="Meta de vendas" nota={notaMeta(p)} />
-              <Meta painel={p} />
-            </article>
-            {real && <Simulador real={real} nota={notaSimulador(p)} />}
-          </div>
-        </SimulacaoProvider>
-      </section>
-
-      <section className="section" aria-labelledby="t-clientes">
-        <div className="section-title-row">
-          <div>
-            <p className="eyebrow">Clientes</p>
-            <h2 id="t-clientes">Quem mais compra</h2>
-          </div>
-          <span className="caption">Clientes: {rotuloMesCurto(p.inicioJanela)} a {rotuloMesCurto(p.ultimoMes)}</span>
-        </div>
-        <div className="chart-grid">
-          <article className="card span-2">
-            <CardHeading cor="var(--amber)" titulo="Melhores clientes · Top 10" nota="por valor comprado" />
-            <TopClientes painel={p} />
-          </article>
-          <article className="card">
-            <CardHeading cor="var(--coral)" titulo="Idade da base de clientes" nota={`${inteiro(p.totalIdades)} com nascimento`} />
-            <Donut dados={p.idades} formato="inteiro" centro={inteiro(p.totalIdades)} centroLegenda="clientes" />
-          </article>
-        </div>
-        {classificacao && <ClassificacaoClientes dados={classificacao} />}
-      </section>
     </>
   );
-}
-
-/** Se a classificação falhar, o resto da página continua no ar. */
-function classificacaoDaBase(dados: SalesData) {
-  try {
-    return calcularClassificacao(dados);
-  } catch (e) {
-    console.error('[classificacao]', e);
-    return null;
-  }
 }
 
 /** Mesmas contas da aba Financeiro: ROAS de empate, investimento, CPA e ROAS dos anúncios. */
@@ -340,47 +360,6 @@ function TopProdutos({ painel }: { painel: Painel }) {
   );
 }
 
-function iniciais(nome: string) {
-  const partes = nome.trim().split(/\s+/).filter(Boolean);
-  return ((partes[0]?.[0] ?? '') + (partes.length > 1 ? partes[partes.length - 1][0] : '')).toUpperCase() || '?';
-}
-
-function TopClientes({ painel }: { painel: Painel }) {
-  if (!painel.topClientes.length) return <div className="empty">Sem pedidos no período.</div>;
-  return (
-    <div className="table-scroll">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Cliente</th>
-            <th className="num">Total comprado</th>
-            <th className="num">Pedidos</th>
-            <th className="num">Ticket médio</th>
-            <th className="num">Última compra</th>
-          </tr>
-        </thead>
-        <tbody>
-          {painel.topClientes.map((c, i) => (
-            <tr key={i}>
-              <td>
-                <div className="client-cell">
-                  <span className="rank-num">{i + 1}</span>
-                  <span className="avatar">{iniciais(c.nome)}</span>
-                  <span>{c.nome}</span>
-                </div>
-              </td>
-              <td className="num"><b>{moeda(c.total)}</b></td>
-              <td className="num">{inteiro(c.compras)}</td>
-              <td className="num">{moeda(c.ticket)}</td>
-              <td className="num">{dataBR(c.ultima)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function Meta({ painel }: { painel: Painel }) {
   const { meta } = painel;
   const r = 80;
@@ -444,4 +423,100 @@ function notaMeta({ meta, periodo }: Painel) {
   if (meta.definida) return `Meta: ${moeda(meta.alvo)}`;
   if (meta.herdadaDe) return `Mesma meta de ${rotuloMesCurto(meta.herdadaDe)}`;
   return 'Meta padrão';
+}
+
+const rs = (v: number) => moeda(v);
+const dec = (v: number | null) => (v == null ? '—' : numeroBR(v));
+
+type Chip = 'up' | 'down' | 'flat' | 'warn';
+
+function KpisAnuncio({ f }: { f: Financeiro }) {
+  const a = f.atual;
+  const deltaGasto = f.ant.gasto ? ((a.gasto - f.ant.gasto) / f.ant.gasto) * 100 : null;
+  const vendasMeta = a.compras ?? 0;
+  // Só mostra a linha "sem imposto" quando houve imposto no período
+  const sem = (texto: string) => (a.gasto > a.gastoSem ? texto : null);
+  const cards: { id: string; titulo: string; cor: string; valor: string; sem?: string | null; chip: string; tipo: Chip; nota: string; info?: ReactNode }[] = [
+    {
+      id: 'gasto',
+      titulo: 'Investimento na Meta',
+      cor: 'var(--blue)',
+      valor: rs(a.gasto),
+      sem: sem(rs(a.gastoSem)),
+      chip: deltaGasto == null ? '—' : `${deltaGasto > 0 ? '▲' : deltaGasto < 0 ? '▼' : ''} ${pct(Math.abs(deltaGasto))}`,
+      tipo: 'flat',
+      nota: `antes: ${rs(f.ant.gasto)}`,
+    },
+    {
+      id: 'cpa',
+      titulo: 'Custo por venda (CPA)',
+      cor: 'var(--violet)',
+      valor: f.cpaMeta == null ? '—' : rs(f.cpaMeta),
+      sem: f.cpaMetaSem == null ? null : sem(rs(f.cpaMetaSem)),
+      chip:
+        f.cpaMeta == null ? (a.gasto ? 'Sem compras' : 'Sem anúncio')
+          : f.lucroCpa! < 0 ? 'Prejuízo'
+          : `Lucro ~${numeroBR(f.lucroCpa!, 0)}%`,
+      tipo: f.cpaMeta == null ? (a.gasto ? 'down' : 'flat') : f.lucroCpa! < 0 ? 'down' : f.lucroCpa! >= f.premissas.lucroDesejado ? 'up' : 'warn',
+      nota: `empate: ${f.empateCpa > 0 ? rs(f.empateCpa) : '—'}`,
+      info: (
+        <>
+          <b>Responde: quanto custou, em anúncio, cada venda que veio da Meta?</b>
+          <span>
+            Investimento com imposto ÷ vendas que o pixel da Meta registrou ({inteiro(vendasMeta)} {vendasMeta === 1 ? 'venda' : 'vendas'} no mês).
+          </span>
+          <ul>
+            <li>
+              <b>Lucro:</b> numa venda vinda do anúncio, o que sobra depois da peça, das taxas, da embalagem, do frete e do
+              anúncio, em % do valor da venda. Ainda faltam os custos fixos.
+            </li>
+            <li>
+              <b>Empate:</b> o máximo que dá para pagar por venda sem perder dinheiro. Acima dele, o anúncio dá prejuízo.
+            </li>
+          </ul>
+        </>
+      ),
+    },
+    {
+      id: 'roas',
+      titulo: 'ROAS',
+      cor: 'var(--mint)',
+      valor: dec(f.roasMeta),
+      sem: f.roasMetaSem == null ? null : sem(dec(f.roasMetaSem)),
+      chip:
+        f.roasMeta == null ? 'Sem anúncio'
+          : f.alvo.roas && f.roasMeta >= f.alvo.roas ? 'Acima do alvo'
+          : f.empateRoas && f.roasMeta >= f.empateRoas ? 'Acima do empate'
+          : 'Abaixo do empate',
+      tipo:
+        f.roasMeta == null ? 'flat'
+          : f.alvo.roas && f.roasMeta >= f.alvo.roas ? 'up'
+          : f.empateRoas && f.roasMeta >= f.empateRoas ? 'warn'
+          : 'down',
+      nota: `empate: ${dec(f.empateRoas)} · alvo: ${dec(f.alvo.roas)}`,
+    },
+  ];
+  return (
+    <div className="kpi-grid tres">
+      {cards.map((k) => (
+        <article key={k.titulo} className="kpi-card" style={{ ['--tint' as string]: k.cor }}>
+          <div className="kpi-label">
+            <span className="metric-dot" />
+            {k.titulo}
+            {k.info && (
+              <Info id={`info-${k.id}`} rotulo={`O que é ${k.titulo}`} lado="fim">
+                {k.info}
+              </Info>
+            )}
+          </div>
+          <div className="kpi-value">{k.valor}</div>
+          {k.sem && <div className="kpi-sem">sem imposto: {k.sem}</div>}
+          <div className={`kpi-delta ${k.tipo}`}>
+            <strong>{k.chip}</strong>
+            <span>{k.nota}</span>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
 }

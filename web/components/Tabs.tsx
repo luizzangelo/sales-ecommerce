@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 
-export type Aba = 'vendas' | 'financeiro' | 'analytics' | 'estoque';
+export type Aba = 'vendas' | 'clientes' | 'analytics' | 'financeiro' | 'estoque';
 
 const ABAS: { id: Aba; rotulo: string; href: string }[] = [
   { id: 'vendas', rotulo: 'Vendas', href: '/' },
-  { id: 'financeiro', rotulo: 'Financeiro & Marketing', href: '/financeiro' },
+  { id: 'clientes', rotulo: 'Clientes', href: '/clientes' },
   { id: 'analytics', rotulo: 'Analytics', href: '/analytics' },
+  { id: 'financeiro', rotulo: 'Financeiro', href: '/financeiro' },
   { id: 'estoque', rotulo: 'Estoque', href: '/estoque' },
 ];
 
