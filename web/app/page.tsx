@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import { io } from 'next/cache';
 import { Masthead } from '@/components/Masthead';
-import { getMetaDiario, getMetas, getSalesData, type SalesData } from '@/lib/data';
+import { getGa4Totais, getMetaDiario, getMetas, getSalesData, type SalesData } from '@/lib/data';
 import { getFinanceiroData, type DadosFinanceiro } from '@/lib/financeiro-data';
 import { calcularFinanceiro } from '@/lib/financeiro';
 import { calcularPainel, nomeMes, rotuloMesCurto, type Painel } from '@/lib/metrics';
@@ -10,10 +10,12 @@ import { dataBR, inteiro, moeda, moedaCurta, pct } from '@/lib/format';
 import { PeriodPicker, RefreshButton } from '@/components/Controls';
 import { Donut, MonthlyBars } from '@/components/Charts';
 import { MetaEditor } from '@/components/MetaEditor';
+import { PrevistoNaMeta, SimulacaoProvider, Simulador } from '@/components/Simulador';
 import { VendasPorDia } from '@/components/VendasPorDia';
 import { ClassificacaoClientes } from '@/components/ClassificacaoClientes';
 import { calcularClassificacao } from '@/lib/classificacao';
 import type { Classificacao } from '@/lib/rfm';
+import { calcularReal, type RealDoMes } from '@/lib/simulador';
 import { coresEnvio, coresPagamento } from '@/lib/cores';
 
 type Props = { searchParams: Promise<{ [k: string]: string | string[] | undefined }> };
@@ -53,6 +55,7 @@ async function Conteudo({ searchParams }: Props) {
   let painel: Painel | null = null;
   let empateRoas: number | null = null;
   let classificacao: Classificacao | null = null;
+  let real: RealDoMes | null = null;
   try {
     const [dados, metas, metaDiaria, fin] = await Promise.all([
       getSalesData(),
@@ -64,7 +67,14 @@ async function Conteudo({ searchParams }: Props) {
       }),
     ]);
     painel = calcularPainel(dados, mesParam, metas, metaDiaria, fin?.premissas.impostoMeta);
-    if (fin) empateRoas = roasDeEmpate(fin, painel.periodo.chave);
+    const financeiro = fin && financeiroDoPeriodo(fin, painel.periodo.chave);
+    empateRoas = financeiro?.empateRoas ?? null;
+    real = calcularReal(
+      dados,
+      painel,
+      await getGa4Totais(painel.periodo.inicio, painel.corte),
+      financeiro && { gasto: financeiro.atual.gasto, cpa: financeiro.cpaMeta, roas: financeiro.roasMeta },
+    );
     classificacao = classificacaoDaBase(dados);
   } catch (e) {
     console.error(e);
@@ -193,10 +203,28 @@ async function Conteudo({ searchParams }: Props) {
         </div>
       </section>
 
+      <section className="section" aria-labelledby="t-meta">
+        <div className="section-title-row">
+          <div>
+            <p className="eyebrow">Meta</p>
+            <h2 id="t-meta">Meta e previsão de faturamento</h2>
+          </div>
+        </div>
+        <SimulacaoProvider>
+          <div className="meta-sim">
+            <article className="card">
+              <CardHeading cor="var(--mint)" titulo="Meta de vendas" nota={notaMeta(p)} />
+              <Meta painel={p} />
+            </article>
+            {real && <Simulador real={real} nota={notaSimulador(p)} />}
+          </div>
+        </SimulacaoProvider>
+      </section>
+
       <section className="section" aria-labelledby="t-clientes">
         <div className="section-title-row">
           <div>
-            <p className="eyebrow">Clientes e meta</p>
+            <p className="eyebrow">Clientes</p>
             <h2 id="t-clientes">Quem mais compra</h2>
           </div>
           <span className="caption">Clientes: {rotuloMesCurto(p.inicioJanela)} a {rotuloMesCurto(p.ultimoMes)}</span>
@@ -206,16 +234,10 @@ async function Conteudo({ searchParams }: Props) {
             <CardHeading cor="var(--amber)" titulo="Melhores clientes · Top 10" nota="por valor comprado" />
             <TopClientes painel={p} />
           </article>
-          <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
-            <article className="card">
-              <CardHeading cor="var(--mint)" titulo="Meta de vendas" nota={notaMeta(p)} />
-              <Meta painel={p} />
-            </article>
-            <article className="card">
-              <CardHeading cor="var(--coral)" titulo="Idade da base de clientes" nota={`${inteiro(p.totalIdades)} com nascimento`} />
-              <Donut dados={p.idades} formato="inteiro" centro={inteiro(p.totalIdades)} centroLegenda="clientes" />
-            </article>
-          </div>
+          <article className="card">
+            <CardHeading cor="var(--coral)" titulo="Idade da base de clientes" nota={`${inteiro(p.totalIdades)} com nascimento`} />
+            <Donut dados={p.idades} formato="inteiro" centro={inteiro(p.totalIdades)} centroLegenda="clientes" />
+          </article>
         </div>
         {classificacao && <ClassificacaoClientes dados={classificacao} />}
       </section>
@@ -233,12 +255,12 @@ function classificacaoDaBase(dados: SalesData) {
   }
 }
 
-/** ROAS mínimo para o anúncio se pagar no período (mesma conta da aba Financeiro). */
-function roasDeEmpate(fin: DadosFinanceiro, periodo: string) {
+/** Mesmas contas da aba Financeiro: ROAS de empate, investimento, CPA e ROAS dos anúncios. */
+function financeiroDoPeriodo(fin: DadosFinanceiro, periodo: string) {
   try {
-    return calcularFinanceiro(fin, periodo).empateRoas;
+    return calcularFinanceiro(fin, periodo);
   } catch (e) {
-    console.error('[empate]', e);
+    console.error('[financeiro do período]', e);
     return null;
   }
 }
@@ -398,6 +420,7 @@ function Meta({ painel }: { painel: Painel }) {
             <b className={meta.projecao >= meta.alvo ? 'ok' : ''}>{moeda(meta.projecao)}</b>
           </div>
         )}
+        {painel.periodo.tipo === 'mes' && <PrevistoNaMeta alvo={meta.alvo} />}
       </div>
       {painel.periodo.tipo === 'mes' ? (
         <MetaEditor key={painel.periodo.chave} mes={painel.periodo.chave} rotuloMes={nomeMes(painel.periodo.chave)} valor={meta.alvo} />
@@ -406,6 +429,14 @@ function Meta({ painel }: { painel: Painel }) {
       )}
     </div>
   );
+}
+
+function notaSimulador(p: Painel) {
+  const nome = nomeCurto(p.periodo);
+  const real = p.periodo.tipo !== 'mes'
+    ? `O real é a média mensal do período (${nome}).`
+    : p.ehAtual ? `O real de ${nome} vai até hoje e cresce a cada sincronização.` : `O real é o resultado final de ${nome}.`;
+  return `${real} CPA e ROAS reais contam só as compras que a Meta atribui aos anúncios. A simulação não é salva.`;
 }
 
 function notaMeta({ meta, periodo }: Painel) {

@@ -734,3 +734,63 @@ footer span:first-child { color: var(--muted); font-weight: 740; }
   .rfm > .card-heading .info-tip { left: 0; right: 0; top: 34px; width: auto; }
   .rfm-barra .search-field { flex: 1 1 100%; }
 }
+
+/* ===== Simulador de faturamento ===== */
+.meta-sim { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.35fr); gap: 14px; align-items: start; }
+.meta-sim > :only-child { grid-column: 1 / -1; }
+.meta-sim .goal-layout { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.meta-sim .goal-facts { width: 100%; }
+.meta-sim .goal-editor { grid-template-columns: minmax(0, 1fr); }
+.sim { container-type: inline-size; }
+.sim .card-heading { align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.sim-intro { margin-bottom: 14px; color: var(--muted); font-size: 0.8rem; }
+.sim-voltar {
+  padding: 7px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-2);
+  color: var(--ink); font-size: 0.76rem; font-weight: 700; cursor: pointer;
+}
+.sim-voltar:hover { border-color: var(--primary); }
+.sim-voltar:focus-visible { outline: 3px solid color-mix(in srgb, var(--primary) 28%, transparent); outline-offset: 2px; }
+.sim-campos {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--amber) 32%, var(--line)); border-radius: 14px;
+  background: color-mix(in srgb, var(--amber) 7%, var(--surface));
+}
+.sim-campos > div { position: relative; min-width: 0; }
+.sim-rotulo { display: flex; align-items: center; gap: 7px; min-height: 22px; color: var(--muted); font-size: 0.77rem; font-weight: 720; }
+.sim-campos .sim-rotulo { margin-bottom: 7px; color: var(--ink); }
+.sim-rotulo .metric-dot { flex: none; }
+.sim-rotulo .info { margin-left: auto; }
+.sim-campos .goal-field { height: 46px; border-color: color-mix(in srgb, var(--amber) 48%, var(--line-strong)); background: var(--surface); }
+.sim-campos .goal-field input { width: 100%; font-size: 1.05rem; }
+.sim-titulo { margin: 18px 0 9px; color: var(--muted); font-size: 0.8rem; font-weight: 720; }
+.sim-quadros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.sim-quadros.dia { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sim-quadros > div {
+  display: flex; flex-direction: column; min-width: 0; padding: 13px 14px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2);
+}
+.sim-quadros > .destaque { border-color: var(--mint); background: var(--success-soft); }
+.sim-quadros strong { margin-top: 5px; font-size: 1.35rem; font-weight: 780; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sim-conta { margin-bottom: 9px; color: var(--muted); font-size: 0.74rem; }
+.sim-real { margin-top: 8px; color: var(--muted); font-size: 0.75rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.sim-real b { color: var(--ink); font-weight: 720; }
+.sim-real small { display: block; color: var(--muted); font-size: 0.7rem; }
+.sim-quadros .sim-real { margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--line-strong); }
+.sim-nota { margin: 14px 0 4px; color: var(--muted); font-size: 0.75rem; }
+@container (max-width: 800px) {
+  .sim-campos { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 16px; }
+  .sim-campos > div { grid-column: span 2; }
+  .sim-campos > div:nth-child(n+4) { grid-column: span 3; }
+}
+@container (max-width: 560px) {
+  .sim-campos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 10px; padding: 14px 12px; }
+  .sim-campos > div:nth-child(n) { grid-column: span 1; }
+  .sim-campos > div:last-child { grid-column: 1 / -1; }
+  .sim-quadros, .sim-quadros.dia { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sim-quadros > div { padding: 12px; }
+  .sim-quadros strong { font-size: 1.15rem; }
+  .sim-campos .info { position: static; }
+  .sim-campos .info-tip { top: 32px; left: 0; right: auto; width: min(300px, calc(100vw - 90px)); }
+  .sim-campos > div:nth-child(even) .info-tip { left: auto; right: 0; }
+}
+@media (max-width: 1100px) { .meta-sim { grid-template-columns: minmax(0, 1fr); } }

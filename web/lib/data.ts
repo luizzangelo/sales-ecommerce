@@ -119,3 +119,21 @@ export async function getMetaDiario(): Promise<Record<string, MetaDia>> {
     return {}; // tabela ainda não criada: gráfico sai sem investimento
   }
 }
+
+export type Ga4Totais = { sessoes: number; compras: number };
+
+/** Sessões e compras do Google Analytics somadas entre dois dias ('YYYY-MM-DD'). */
+export async function getGa4Totais(inicio: string, fim: string): Promise<Ga4Totais | null> {
+  'use cache';
+  cacheLife('minutes');
+  cacheTag('vendas');
+  try {
+    const [row] = await sql<{ sessoes: number; compras: number }[]>`
+      SELECT coalesce(sum(sessoes), 0)::int AS sessoes, coalesce(sum(compras), 0)::int AS compras
+      FROM public.ga4_diario WHERE dia >= ${inicio}::date AND dia <= ${fim}::date
+    `;
+    return { sessoes: row.sessoes, compras: row.compras };
+  } catch {
+    return null; // tabela ainda não criada: simulador sai sem o dado real do Analytics
+  }
+}
